@@ -11,10 +11,12 @@ Native GPT-SoVITS inference with a stable C entry point, local WAV input/output,
 | 目标 | 进度 |
 | --- | --- |
 | Linux x86-64 | CPU 上实测两版模型，提供预编译开发预览包 |
-| Windows x64 | CMake、UTF-8 参数与 DLL 导出已实现，[Windows 验证清单](docs/WINDOWS.md)待执行 |
-| macOS | 提供 dylib 和命令行构建配置，待编译实测 |
-| Android | Java/JNI 接口在 Linux JVM 实测，待 NDK 编译与真机验证 |
-| iOS | 提供静态库构建方式和 Swift 调用示例，待 Xcode 与真机验证 |
+| Windows x64 | [Windows Server 2022](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53105644473) 已验证两版合成、DLL、CLI、CSV 和 HTTP，见[构建说明](docs/WINDOWS.md) |
+| macOS | [macOS 15 ARM64](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53104558492) 实测动态库、CSV 与 HTTP 合成 |
+| Android | [Android 14 x86_64 模拟器](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53105576070) 实测 Java/JNI 两版合成，ARM64 编译通过，未测真机 |
+| iOS | [iPhone 16 Pro 模拟器](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53104558492) 实测 Swift 调用和两版合成，未测真机 |
+
+[跨平台测试说明](docs/BUILD.md#github-actions-跨平台测试) · [手动运行 GitHub Actions](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/workflows/platforms.yml)
 
 ## 开始使用
 

@@ -1,6 +1,10 @@
-# Windows 接手清单
+# Windows x64 构建与验证
 
-本版已在 Linux CPU 验证。以下 Windows x64 流程待 Windows 环境执行。请在独立仓库根目录工作，保留用户已有文件。
+[Windows Server 2022](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53105644473) 上已用 MSVC x64 验证两个模型的 CPU 合成。测试覆盖 DLL 调用、五种语言、中文路径、CSV 批处理、HTTP 和输出采样率。尚未在个人电脑的 Windows 桌面环境复测。
+
+使用预编译包时请保留 bin 下的全部 DLL。若提示缺少 MSVCP140 或 VCRUNTIME140 系列 DLL，请安装或更新微软 Visual C++ x64 运行库。在项目根目录可执行 `dist/bin/gsv-download.exe --models models --verify` 验证已有模型。
+
+## 从源码复测
 
 1. 检查 Git、CMake、Visual Studio 2022 或更新版的 MSVC 和 Windows SDK。准备 zlib、带 HTTPS 的 libcurl 7.85+ 以及 x64 ONNX Runtime 1.22+。可用 vcpkg 的 x64-windows 动态库。先检查本机已有依赖。
 2. 用开发者 PowerShell 配置。示例假设已有 vcpkg 并安装上述依赖，`ORT_ROOT` 指向解压的 ORT SDK。可改为 `-DORT_LIBRARY=C:/.../onnxruntime.lib`。

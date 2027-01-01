@@ -23,11 +23,11 @@ try (Gsv gsv = new Gsv(modelsDir.getAbsolutePath())) {
 }
 ```
 
-桌面 JDK 可用 `-DGSV_JNI=ON -DGSV_TOOLS=OFF` 构建并运行 [JniSmoke.java](../tests/JniSmoke.java)。已在 Linux JDK 25 验证这一接口，NDK 和真机待测。
+桌面 JDK 可用 `-DGSV_JNI=ON -DGSV_TOOLS=OFF` 构建并运行 [JniSmoke.java](../tests/JniSmoke.java)。已在 Linux JDK 25 及 Android 14 x86_64 模拟器验证这一接口。使用 NDK 构建了 arm64-v8a 和 x86_64 两种架构。模拟器使用 dalvikvm 加载 DEX、JNI 和本地模型，测试包含非法输入和两版非静音 WAV 输出。ARM64 真机、APK 打包和应用生命周期尚未测试。
 
 ## iOS
 
-在 macOS 使用 Xcode 和与 iOS 架构一致的 ONNX Runtime 库。示例使用真机 arm64，模拟器需单独构建匹配切片。
+在 macOS 使用 Xcode 和与 iOS 架构一致的 ONNX Runtime 库。可从官方 Microsoft.ML.OnnxRuntime 1.22.0 NuGet 包中解压 `runtimes/ios/native/onnxruntime.xcframework.zip`，选择与目标一致的架构切片。示例使用真机 arm64，模拟器需单独构建匹配切片。
 
 ```sh
 cmake -G Xcode -S . -B build-ios \
@@ -38,7 +38,7 @@ cmake -G Xcode -S . -B build-ios \
 cmake --build build-ios --config Release --target gsv
 ```
 
-将 libgsv.a、对应的 ORT XCFramework、libc++ 和 libz 添加到应用。桥接头文件包含 [gsv.h](../include/gsv.h)，添加 [GSV.swift](../mobile/apple/GSV.swift)。示例将结果复制到 Swift Data 后释放原生缓冲。Swift 桥接代码待编译与真机验证。
+将 libgsv.a、对应的 ORT XCFramework、libc++ 和 libz 添加到应用。桥接头文件包含 [gsv.h](../include/gsv.h)，添加 [GSV.swift](../mobile/apple/GSV.swift)。示例将结果复制到 Swift Data 后释放原生缓冲。Swift 桥接已通过 Xcode 16.4 编译，在 iPhone 16 Pro 模拟器运行 [Simulator.swift](../tests/Simulator.swift) 验证了错误传递及 32 kHz、48 kHz 非静音输出。尚未进行真机测试。
 
 ```swift
 let tts = try GSV(models: modelsURL)
