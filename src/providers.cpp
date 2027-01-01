@@ -30,7 +30,7 @@ void webgpu(Ort::Env &env, Ort::SessionOptions &config, bool vulkan) {
     config.AppendExecutionProvider_V2(env, available, settings);
 }
 
-void tensorrt(Ort::SessionOptions &config, bool half, bool graph, const string &hash) {
+void tensorrt(Ort::SessionOptions &config, bool half, const string &hash) {
     const auto &api = Ort::GetApi();
     OrtTensorRTProviderOptionsV2 *raw = nullptr;
     Ort::ThrowOnError(api.CreateTensorRTProviderOptions(&raw));
@@ -47,13 +47,12 @@ void tensorrt(Ort::SessionOptions &config, bool half, bool graph, const string &
         folder = path.u8string();
         cache = folder.c_str();
     }
-    const char *keys[] = {"trt_fp16_enable",        "trt_cuda_graph_enable",
-                          "trt_max_workspace_size", "trt_builder_optimization_level",
-                          "trt_min_subgraph_size",  "trt_engine_cache_enable",
-                          "trt_engine_cache_path"};
-    const char *values[] = {half ? "1" : "0",  graph ? "1" : "0", "536870912", "1", "8",
+    const char *keys[] = {
+        "trt_fp16_enable",       "trt_max_workspace_size",  "trt_builder_optimization_level",
+        "trt_min_subgraph_size", "trt_engine_cache_enable", "trt_engine_cache_path"};
+    const char *values[] = {half ? "1" : "0",  "536870912",       "1", "8",
                             cache ? "1" : "0", cache ? cache : ""};
-    Ort::ThrowOnError(api.UpdateTensorRTProviderOptions(raw, keys, values, cache ? 7 : 5));
+    Ort::ThrowOnError(api.UpdateTensorRTProviderOptions(raw, keys, values, cache ? 6 : 4));
     config.AppendExecutionProvider_TensorRT_V2(*options);
 }
 void cuda(Ort::SessionOptions &config) {
@@ -77,8 +76,8 @@ bool gsv_engine::cudaBinding() const {
            optsJson.at("backend") == "tensorrt";
 }
 
-Ort::Session &gsv_engine::session(const string &key, bool alternate) {
-    auto &s = sessions[alternate ? key + ":tail" : key];
+Ort::Session &gsv_engine::session(const string &key) {
+    auto &s = sessions[key];
     if (!s) {
         checkpoint();
         guardMemory(fs::file_size(paths.at(key)));
@@ -93,8 +92,7 @@ Ort::Session &gsv_engine::session(const string &key, bool alternate) {
                (key == "bridge" || key == "encoder" || key == "condition" ||
                 (key == "vocoder" && resources().value("gpuTotalMiB", 0) < 10240)))));
         if (backend == "tensorrt" && key.rfind("dit-group-", 0) == 0)
-            tensorrt(config, optsJson.at("profile") == "fp16", optsJson.at("cudaGraph").get<bool>(),
-                     graphHashes.at(key));
+            tensorrt(config, optsJson.at("profile") == "fp16", graphHashes.at(key));
         if (cudaBinding() && !frontend)
             cuda(config);
         else if (backend == "cuda" && !frontend)

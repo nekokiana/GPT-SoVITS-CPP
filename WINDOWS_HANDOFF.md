@@ -28,6 +28,6 @@ python tests/residency.py "$bin/gsv.dll" models $ref $prompt --version v2ProPlus
 2. 连续调用、取消、卸载和再次加载。检查未知模型、损坏 WAV、内存预算过低时的报错和恢复。验证 DLL v1 旧调用省略版本时回到默认 v2PP，显式 gsv_load 预设可被后续请求继承。并发访问只允许在所有调用结束后销毁。关闭控制台后观察进程是否退出。评估 Windows 控制台中断与服务的优雅停机，代码入口为 src/server.cpp。
 3. src/monitor.cpp 使用 Windows 进程工作集、可用物理内存和可选的 System32 NVML。核对 GPU 0 整卡显存与系统读数，无法读取时应显示不可用。测试多显卡时核实 CUDA 可见设备与 NVML 的编号对应关系。当前不支持逐进程 GPU 显存计数。
 4. GPU 后端请用独立目录和与编译版本匹配的 ORT GPU 库，避免改动 CPU 包。先核对显卡、驱动和已安装运行库。确认 CUDA 路径后依次检查 FP32/FP16 融合图、TensorRT、WebGPU 和 Vulkan。记录每个后端实际可用性，分开记录模型加载、首次合成和热请求。详细配置见 [GPU 说明](docs/BUILD.md#gpu)。未装合适依赖时保留待办。
-5. Windows x64 已接入 CUDA Graph，尚需真机验证。对照 tests/live.py 检查相同种子、变长、CFG、DiT 缓存和切换模型。
+5. 新版使用普通 TensorRT，旧的 CUDA Graph 开关已移除。对照 tests/live.py 检查相同种子、变长、CFG、DiT 缓存和切换模型。
 
 请记录系统、GPU、运行库版本、git 提交、实测命令、退出码、测试结果及必要的脱敏日志。Windows 未经用户确认前不进行大版本发布。

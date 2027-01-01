@@ -50,7 +50,7 @@ curl -H "$client" -d '' "$url/model/unload"
 ```
 
 - `GET /defaults` 返回全部参数及默认值。[参数表](../README.md#推理参数)同样适用于 C 接口、HTTP、CLI 和 CSV。请求只能选择已登记的模型 ID，禁止 HTTP 指定任意文件路径。每次合成都提交主录音，v2PP 可附加最多 16 个 `extra` 文件。
-- `POST /model/load` 接受至多 4096 字节的 JSON。预加载 GPT 和声学图，语种资源按需初始化。只有显式加载才设置后续默认参数。未显式加载时，单次请求省略的字段使用 /defaults，兼容原有 ABI。切换模型会清空原模型的预设参数。切换时建议明确给出全套模型字段，尤其从 TensorRT 切回 v2PP 时使用 `{"modelId":"default","version":"v2ProPlus","backend":"cpu","profile":"standard","cudaGraph":false,"lowMemory":false}`。
+- `POST /model/load` 接受至多 4096 字节的 JSON。预加载 GPT 和声学图，语种资源按需初始化。只有显式加载才设置后续默认参数。未显式加载时，单次请求省略的字段使用 /defaults，兼容原有 ABI。切换模型会清空原模型的预设参数。切换时建议明确给出全套模型字段，尤其从 TensorRT 切回 v2PP 时使用 `{"modelId":"default","version":"v2ProPlus","backend":"cpu","profile":"standard","lowMemory":false}`。
 - `GET /status` 返回已登记的 models、当前 model、状态、会话数 sessions、累计创建次数 created、调用次数 calls、估算总进度 progress（0–100）和设备信息。last 含上次合成延迟、音频时长、实时率 RTF、实时倍速、有效扩散步数、种子与缓存信息。进度按合成阶段、行、分块与扩散步分配，不能预测剩余时间。
 - 合成和模型操作互斥，忙时返回 429。`POST /cancel` 协作取消，当前算子或引擎编译可能仍需运行到检查点。取消或运行时出错会清空会话，下一次可重新加载。Linux 服务器收到 SIGINT 或 SIGTERM 后停止接收请求并等待工作线程退出。日志写入控制台。
 - 同一服务器的客户端共享当前模型、预设和上次语义。服务仅用于可信本机环境。避免不同用户共享进程。
@@ -77,7 +77,7 @@ int speak(gsv_engine *e, gsv_result *result) {
 1. 调用一次 `gsv_create("models")`，检查非空。每个别名只登记一次。成功设置参考音频后可释放原始输入。也可直接把临时录音传给某次合成。用 `gsv_set_reference(e, NULL, 0)` 清除预设录音。
 2. 重复调用 speak，使用后调用 `gsv_release(&result)`。输出和引擎的生命周期独立。失败时立即在当前线程复制 `gsv_error()`。状态 JSON 也需在本线程下次查询之前复制。
 3. 同一引擎的加载和合成串行执行。其他线程可查询 `gsv_status(e)` 或调用 `gsv_cancel(e)`。等待所有调用返回后再 `gsv_destroy(e)`。需要主动回收时可先 `gsv_unload(e)`，它保留模型注册表并清空预设和缓存。参见[完整 ctypes 测试](../tests/residency.py)。
-4. modelId、version、backend、profile、cudaGraph、lowMemory 任一改变都会先释放旧模型。改变语速、步数、文本不会切换模型。引擎按最近一次匹配的解码音频、参考文本、语种等复用特征。参数校验失败时保留原模型。已进入加载或执行阶段的异常会清理活动模型及预设录音，需要重新提交。替换磁盘文件前请主动卸载。
+4. modelId、version、backend、profile、lowMemory 任一改变都会先释放旧模型。改变语速、步数、文本不会切换模型。引擎按最近一次匹配的解码音频、参考文本、语种等复用特征。参数校验失败时保留原模型。已进入加载或执行阶段的异常会清理活动模型及预设录音，需要重新提交。替换磁盘文件前请主动卸载。
 
 ## CUDA 与 TensorRT
 
@@ -88,13 +88,12 @@ export CUBLAS_WORKSPACE_CONFIG=:16:8
 export GSV_TRT_CACHE="$PWD/trt-cache"
 mkdir -p "$GSV_TRT_CACHE"
 bin/gsv-cli --models models --version v5turbo --backend tensorrt --profile fp16 \
-  --cudaGraph true --reference ref.wav --prompt "这里填录音原话。" \
+  --reference ref.wav --prompt "这里填录音原话。" \
   --text "你好。" --steps 16 --output trt.wav
 ```
 
 - `standard` 使用公开下载的原图。v5turbo 的 `fp32` 和 `fp16` 需要共享转换器生成的 native 文件。加载时检查来源清单和融合图 SHA-256。22 层 DiT 合为四组，合并 QKV 投影。混合精度将主要线性层改为 FP16，保留 FP32 图接口。TensorRT 还可自行选择内部精度。
 - TensorRT 用于融合 DiT，其他图按需由 CUDA 和 CPU 执行。语言前端留在 CPU 上，标准 v5turbo 在小显存设备上也用 CPU 执行声码器。KV 缓存、DiT 中间值和部分残差在 GPU 传递。标准图在扩散末步、GPT 在生成期间定期回收空闲显存块。
-- Linux 和 Windows x64 的 `cudaGraph` 使用 TensorRT 的回放选项及固定地址的输入、时间步和输出。每组仅保留最近一种形状，长度变化会重建相关会话。首次构建或变长文本可能慢于普通 CUDA。只在本机测量后决定是否启用。缓存按图哈希分目录，首次编译可能需要几十秒。
 - `lowMemory=true` 时按阶段释放会话，预加载仅初始化 GPT。推理会变慢。更长的音频建议手动分行。桌面 CLI 和 HTTP 默认启用常驻。
 
 ## 内存与恢复
@@ -109,7 +108,15 @@ Linux 用 /proc 和 cgroup v2 检查可用内存。Windows 使用系统可用物
 
 检查点根据图文件大小、GPT 首轮注意力和扩散长度估算需求。这些限制无法完全防止操作系统终止、驱动故障、第三方分配失败或进程崩溃。对宿主存活要求严格时建议在独立进程运行本机 HTTP 服务。动态库不替宿主安装全局信号处理器。
 
-## Linux 单机复测
+## 变长推理与显存
+
+- CUDA 和 TensorRT 使用两块交替写入的 GPT KV 缓冲区，按 128 列扩容。缓冲区随本段生成结束释放，推理会话保持常驻。TensorRT 磁盘引擎按图哈希隔离，首次编译仍可能耗时较长。
+- WebGPU 和 Vulkan 通过同一插件绑定设备内存，保留 GPT KV、条件张量、DiT 隐藏状态和缓存残差。每步仍需在 CPU 读取采样分数、漂移决策和最终速度场。
+- 已移除预览版 CUDA Graph。RTX 5070 Laptop 8 GB、融合 FP32、16 步、三块音频的对照中，双尺寸回放消除了重复建会话的开销，但关闭 DiT 时三次热请求中位数为 3.243 秒，普通 TensorRT 为 3.206 秒。回放还增加了约 1.5 GiB 整卡显存占用。上述结果限于本机和这条输入。
+
+## 历史版本的 Linux 单机复测
+
+以下为旧版短文本数据。当前版本已移除 CUDA Graph。
 
 RTX 5070 Laptop 8 GB，固定英文参考与种子 5213，合成“你好，今天天气很好。”，输出 2.54 秒。使用相同参考重复生成，关闭语义复用、CFG 和 DiT 缓存。v5turbo 16 步，按同一宿主 8 次合成中的后 7 次取中位数。TensorRT 已有磁盘引擎缓存。显存为最后一次请求后的整卡读数，包含桌面占用，不能用作峰值或最低配置。
 
@@ -125,9 +132,9 @@ RTX 5070 Laptop 8 GB，固定英文参考与种子 5213，合成“你好，今�
 ```sh
 python3 tests/residency.py lib/libgsv.so models ref.wav \
   "Hello everyone. It is a beautiful day to go for a walk in the park." \
-  --backend tensorrt --profile fp16 --graph --steps 16 --runs 8
+  --backend tensorrt --profile fp16 --check-dit --steps 16 --runs 8
 ```
 
-去掉 `--graph` 测普通 TensorRT，换用 `--backend cuda` 测 CUDA，省略 `--profile fp16` 使用原图。指定 `--version v2ProPlus --backend cuda` 测 v2PP。使用英文测试录音时应将命令中的英文替换成录音实际原文。端到端 HTTP 测试见 [live.py](../tests/live.py)，它专用本机测试实例，使用固定英文原文和 voice 别名，会执行取消、切换和卸载。
+去掉 `--check-dit` 可跳过缓存边界测试。换用 `--backend cuda` 测 CUDA，省略 `--profile fp16` 使用原图。指定 `--version v2ProPlus --backend cuda` 测 v2PP。使用英文测试录音时应将命令中的英文替换成录音实际原文。端到端 HTTP 测试见 [live.py](../tests/live.py)，它专用本机测试实例，使用固定英文原文和 voice 别名，会执行取消、切换和卸载。
 
 在 [82714e0](https://github.com/nekokiana/GPT-SoVITS-CPP/commit/82714e0) 上另做了 100 次连续合成，固定上述 16 步、TensorRT、混合 FP16 和 CUDA Graph。首条后 99 次均命中参考特征缓存。会话数和累计创建次数均保持 19，热请求中位数 288.8 ms，P95 为 296.8 ms。热请求完成后采样的 RSS 为 4624–4625 MiB，GPU 0 整卡占用 4331 MiB。此项仅覆盖固定长度，其他文本或并发进程可能增加用量。

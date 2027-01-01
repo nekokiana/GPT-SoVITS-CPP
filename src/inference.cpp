@@ -225,7 +225,7 @@ struct Branch {
         if (front)
             ++e.total; // Preserve the ABI counter for all cache-enabled steps.
         // Only the last warmup sample can be the baseline for a later hit.
-        if (front && i + 1 >= warmup && !(last && i < warmup)) {
+        if (front && warmup < o["steps"].get<int>() && i + 1 >= warmup) {
             T first = blocks(trunk, 0, front);
             auto diff = e.run(
                 "cache-diff",
@@ -252,6 +252,10 @@ struct Branch {
                     prev = std::move(diff.at("signal"));
                 }
             }
+        } else if (front) {
+            // A user-selected boundary can split a fused group. Preserve that
+            // exact sequence of graphs (and precision) during warmup as well.
+            mid = blocks(blocks(std::move(trunk), 0, front), front, 22);
         } else
             mid = blocks(std::move(trunk), 0, 22);
         return e.run("dit-head", {{"x", &mid}, {"step", &step}}).at("out").f();

@@ -23,8 +23,6 @@ function adjust(){
  if(!v5)$('profile').value='standard'
  if(trt&&$('profile').value==='standard')$('profile').value='fp16'
  $('profile').disabled=!v5
- if(!trt)$('cudaGraph').checked=false
- $('cudaGraph').disabled=!trt
  if(v5)$('refFree').checked=false
  $('refFree').disabled=v5
  $('extra').disabled=v5
@@ -215,7 +213,7 @@ async function perform(action){
    message('合成完成')
   }else{
    const data={}
-   for(const k of ['modelId','version','backend','profile','lowMemory','cudaGraph'])data[k]=$(k).type==='checkbox'?$(k).checked:$(k).value
+   for(const k of ['modelId','version','backend','profile','lowMemory'])data[k]=$(k).type==='checkbox'?$(k).checked:$(k).value
    await request('/model/'+action,JSON.stringify(data))
    message(action==='load'?'已加载，语种相关资源按需初始化':'模型已卸载')
   }

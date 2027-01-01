@@ -62,7 +62,6 @@ struct Reference {
     I codes;
     F style, features, conditioning;
 };
-struct Capture;
 struct gsv_engine {
     fs::path root;
     map<string, fs::path> registry;
@@ -73,12 +72,7 @@ struct gsv_engine {
     Ort::Env env{ORT_LOGGING_LEVEL_ERROR, "gsv"};
     Ort::SessionOptions opts;
     map<string, unique_ptr<Ort::Session>> sessions;
-    map<string, shared_ptr<Capture>> captures;
-    Map replay(const string &, const T &, const T &);
-    void releaseSessions() noexcept {
-        captures.clear();
-        sessions.clear();
-    }
+    void releaseSessions() noexcept { sessions.clear(); }
     map<string, J> dicts;
     string japanese;
     string unpack(string);
@@ -106,7 +100,7 @@ struct gsv_engine {
     void load(string version);
     J &dict(string key);
     bool cudaBinding() const;
-    Ort::Session &session(const string &key, bool alternate = false);
+    Ort::Session &session(const string &key);
     Map run(const string &key, const map<string, const T *> &inputs,
             const Ort::Value *present = nullptr);
     Features process(string text, string lang);

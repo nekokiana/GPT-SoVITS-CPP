@@ -49,13 +49,12 @@ python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --version v2ProP
 python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --backend cuda --profile fp32 --steps 16
 python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --backend cuda --profile fp16 --steps 16 --runs 5
 python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --backend tensorrt --profile fp16 --steps 16 --runs 5
-python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --backend tensorrt --profile fp16 --steps 16 --graph --runs 5
+python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --backend tensorrt --profile fp16 --steps 16 --check-dit --runs 5
 python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --version v2ProPlus --backend webgpu
 python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --version v2ProPlus --backend vulkan
 ```
 
 - 每次测试先做显式加载，再打印首条和热请求。脚本末尾主动提交无效参数并验证恢复，出现 Unsupported version 日志符合预期。首次编译 TensorRT 引擎可能耗时较长。更换驱动、运行库或显卡后改用新缓存目录。
-- CUDA Graph 在 Windows x64 上使用已经加载的 CUDA 运行库。若提示 CUDA runtime unavailable，请记录进程中实际加载的 cudart64_13.dll 和提供程序路径。两个 CUDA 主版本同时加载时主动报错。
 - WebGPU 插件包含 D3D12 子目录。部分驱动或系统设置可能不支持预览版 Agility SDK。若插件加载失败，请记录错误，不要自行变更系统开发者模式。Vulkan 还需要可用的 Vulkan 驱动。
 
 ## 服务器与页面

@@ -4,7 +4,7 @@
 
 Windows 11 本机此前已验证 CPU 合成。使用同一段英文测试录音与原版模型，v2ProPlus 的 DLL 热请求用时 2.37 秒，v5turbo 8 步用时 9.37 秒。这是上轮 CPU 包的单次取样，不能用于估计 GPU 性能。Edge 测试页可在 8 和 16 步间切换，重复请求命中参考缓存。主动卸载后会话数归零。
 
-旧包 Ctrl+Break 返回 0xC000013A。新版服务器收到控制台中断时取消合成、停止监听并等待工作线程退出。直接关窗时系统留给进程的时间有限，需要在 Windows 桌面单独复测。NVML v2 单列驱动预留显存，缺失时退回旧版计数。详见 [GPU 真机复测说明](WINDOWS_GPU.md)。Windows CUDA、TensorRT、CUDA Graph、WebGPU、Vulkan 尚待真机确认。
+旧包 Ctrl+Break 返回 0xC000013A。新版服务器收到控制台中断时取消合成、停止监听并等待工作线程退出。直接关窗时系统留给进程的时间有限，需要在 Windows 桌面单独复测。NVML v2 单列驱动预留显存，缺失时退回旧版计数。详见 [GPU 真机复测说明](WINDOWS_GPU.md)。Windows CUDA、TensorRT、WebGPU、Vulkan 尚待真机确认。
 
 使用预编译包时请保留 bin 下的全部 DLL。若提示缺少 MSVCP140 或 VCRUNTIME140 系列 DLL，请安装或更新微软 Visual C++ x64 运行库。在项目根目录可执行 `dist/bin/gsv-download.exe --models models --verify` 验证已有模型。
 

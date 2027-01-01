@@ -1,7 +1,8 @@
 #include "gsv.h"
 #include <string.h>
 int main(void) {
-    if (gsv_abi_version() != 1 || !strstr(gsv_defaults(), "ditCache"))
+    if (gsv_abi_version() != 1 || !strstr(gsv_defaults(), "ditCache") ||
+        strstr(gsv_defaults(), "cudaGraph"))
         return 1;
     if (gsv_create(NULL) || !strlen(gsv_error()))
         return 2;

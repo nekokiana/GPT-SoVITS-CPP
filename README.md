@@ -86,7 +86,6 @@ CLI 用 `--参数名 值`，JSON、HTTP、CSV 使用同名字段，区分大小�
 | version | v2ProPlus | v2ProPlus、v5turbo |
 | modelId | default | 已登记的本地 ONNX 模型目录别名 |
 | profile | standard | 标准图，或 v5turbo 专用 fp32、fp16 融合图 |
-| cudaGraph | false | TensorRT 融合 DiT 回放，Linux 已实测，Windows x64 待真机验证 |
 | lowMemory | false | 开启后按阶段释放会话 |
 | backend | auto | auto 和 cpu 使用 CPU。tensorrt 需要 v5turbo 融合图。[cuda、webgpu 和 vulkan](docs/BUILD.md#gpu) 在 Linux 实测。coreml 和 xnnpack 需另配执行提供程序，尚未实测 |
 | promptLang / targetLang | all_zh | all_zh、en、all_ja、all_ko、all_yue、zh、ja、ko、yue、auto、auto_yue |
@@ -101,6 +100,23 @@ CLI 用 `--参数名 值`，JSON、HTTP、CSV 使用同名字段，区分大小�
 | ditCache | off | 16 步及以上支持 auto、f4、f8、f16 |
 | ditFront / ditThreshold | -1 / 0.02 | -1 跟随模式，0 禁用，1–21 指定前置层数。阈值非负 |
 | ditWarmup / ditDownsample | 8 / 4 | 预热 0–32，下采样 1–1000，均为整数 |
+
+旧预览版的 CUDA Graph 已移除。请使用普通 TensorRT。旧配置中的 `cudaGraph: false` 可继续读取，启用回放时会返回明确错误。
+
+### 查看 DiT 缓存效果
+
+在 CLI 的单行 JSON、HTTP `/status` 的 `last` 或宿主的 `gsv_status()` 中检查以下字段。C ABI v1 的结果结构保持不变。
+
+| 字段 | 含义 |
+| --- | --- |
+| `evaluations` | 已启用缓存的扩散步数，包含预热。声学块和 CFG 分支分别计数 |
+| `cacheEligible` | 已有残差且通过预热限制的候选次数 |
+| `cacheMinDrift` | 候选中最小的相对漂移。没有候选时为 `null` |
+| `cacheHits` | 漂移严格小于 `cacheThreshold` 时复用残差的次数 |
+
+测试页显示上次合成的命中数、候选次数、最低漂移和阈值。HTTP 合成响应还包含 `X-Cache-Hits`、`X-Cache-Evaluations`、`X-Cache-Eligible` 和有候选时的 `X-Cache-Min-Drift`。
+
+例如每个声学块采样 16 步、预热 8 步，3 个块且 CFG 为 0 时最多有 24 次候选。最低漂移为 0.041 时，默认阈值 0.02 不会命中。`auto` 自动选择前置层数，仍遵守指定阈值。提高阈值后可能改变音质，建议固定种子试听。DiT 缓存只在单个块的同一分支内生效，与参考特征命中、复用上次语义和 TensorRT 引擎缓存相互独立。
 
 v2ProPlus 最多接受 16 条辅助参考，启用时使用辅助参考的平均音色。v5turbo 只接受一段录音。一次最多 64 个非空行，单个中文上下文最多 510 字，单段参考和目标音素合计最多 4000 个，最多生成 1500 个语义标记。建议手动换行。
 
