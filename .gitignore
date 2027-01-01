@@ -1,0 +1,12 @@
+build*/
+models/
+*.wav
+*.onnx
+*.pt
+*.pth
+*.ckpt
+__pycache__/
+.DS_Store
+.env
+dist/
+custom/

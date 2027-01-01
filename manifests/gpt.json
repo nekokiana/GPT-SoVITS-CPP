@@ -1,0 +1,114 @@
+{
+  "format": 1,
+  "version": "gpt",
+  "files": {
+    "gpt": {
+      "file": "gpt.onnx",
+      "bytes": 173841251,
+      "sha256": "4cb56d2672ab5b02ac2c47f1b58cefd6fb8e31a3134a9687c5431ff5b565ed9e"
+    },
+    "hubert": {
+      "file": "hubert.onnx",
+      "bytes": 189273739,
+      "sha256": "c91f26632715a8f028123977b6e489ead9ee3123245dc55eec5b908ea232fe29"
+    },
+    "bert-0": {
+      "file": "bert-0.onnx",
+      "bytes": 195754194,
+      "sha256": "159f2a0c4e1e91e138a6dcc947429cdec077f0f7505c3df359d00750a895ba57"
+    },
+    "bert-1": {
+      "file": "bert-1.onnx",
+      "bytes": 151405508,
+      "sha256": "1104f2c91fb0e5e205895d50adc8c444263436fcd43288d886d2cff290a20d5c"
+    },
+    "bert-2": {
+      "file": "bert-2.onnx",
+      "bytes": 151405508,
+      "sha256": "aef7c756d89ad3b80ad623df4e922c0ebc080d2eb506293b26213a9d8ad0add7"
+    },
+    "bert-3": {
+      "file": "bert-3.onnx",
+      "bytes": 100936948,
+      "sha256": "4f0735d02a3901a84d580bdd40daa63f7d6680fda7179f2fac46286eba652569"
+    },
+    "vocabulary": {
+      "file": "vocabulary.json",
+      "bytes": 315780,
+      "sha256": "4974fa367613c0838033dad6d999991ca39bad14e6d279464c8124aa8573adf5"
+    },
+    "en": {
+      "file": "english.json.pack",
+      "bytes": 1066716,
+      "sha256": "9255aa4aad59ff79f0a906847937fc940945cb83cf53437bee9c0990a46dfd13"
+    },
+    "yue": {
+      "file": "cantonese.json.pack",
+      "bytes": 320203,
+      "sha256": "81d21b60a8ea8f0b67822ee4d5edfe93d8e8af4e7084edb6fd76d04175f291e4"
+    },
+    "zh": {
+      "file": "mandarin.json.pack",
+      "bytes": 1002328,
+      "sha256": "cffad0efa6c4f1d8e9c4ba87d5230aa48f88bff14386df144fce46f6225b88ff"
+    },
+    "ja": {
+      "file": "sys.dic.pack",
+      "bytes": 22102281,
+      "sha256": "bf0bf096c398ae2a285fb88a1b360eac7c0d9c1835590762aab77cc38679b641"
+    },
+    "matrix": {
+      "file": "matrix.bin.pack",
+      "bytes": 1838419,
+      "sha256": "379df0a8f497bd6490d66ddf5a15f93f6a3968320c61099d9818d900c864722e"
+    },
+    "licenses": {
+      "file": "NOTICE.txt",
+      "bytes": 21907,
+      "sha256": "4e0b92fab1fee93b3dc8d915893679b3dd5548d83cd73b52ee4e2af1e9543513"
+    },
+    "g2pw": {
+      "file": "g2pw.onnx",
+      "bytes": 635212732,
+      "sha256": "2eb3c71fd95117b2e1abef8d2d0cd78aae894bbe7f0fac105ddc9c32ce63cbd0"
+    },
+    "en-extra": {
+      "file": "english-extra.json.pack",
+      "bytes": 168730,
+      "sha256": "ff1091b13c610edf2f3f901677dd9fde3d76ad887c37e65cca2b53ab5153d660"
+    },
+    "en-counts": {
+      "file": "english-counts.json.pack",
+      "bytes": 4320058,
+      "sha256": "eaddd6ffa276c39053e056717e1655af9944e45878731fab32e335c017e3cd22"
+    },
+    "en-pos": {
+      "file": "english-tagger.json.pack",
+      "bytes": 1439079,
+      "sha256": "53bef1fd98c9698fe024cd3cfeaa5b2e609b35d5cdf7714758d51db8bf7279aa"
+    },
+    "en-g2p": {
+      "file": "en-g2p.onnx",
+      "bytes": 3388543,
+      "sha256": "e9ad1ce25f51b4076e9ffd10baffcd468023020a7cb6cb80d70091396081377a"
+    },
+    "zh-words": {
+      "file": "mandarin-words.json.pack",
+      "bytes": 1989991,
+      "sha256": "6ea6966d134f4934194cbbddd3426a7fed8084673b0a164d9f9a15f15e3a7985"
+    }
+  },
+  "eos": 1024,
+  "textVocabulary": 732,
+  "positionOffset": 4000,
+  "heads": 16,
+  "layers": 24,
+  "headSize": 32,
+  "maxSteps": 1500,
+  "bert": [
+    "bert-0",
+    "bert-1",
+    "bert-2",
+    "bert-3"
+  ]
+}

@@ -1,0 +1,4 @@
+reference,output,text,version,prompt,promptLang,targetLang,speed,steps,freeze
+ref.wav,out/01.wav,你好，今天天气很好。,v2ProPlus,,all_zh,all_zh,1,,false
+ref.wav,out/02.wav,你好，今天天气很好。,v2ProPlus,,all_zh,all_zh,1.25,,true
+ref.wav,out/03.wav,"Hello, world!",v5turbo,请替换为录音原话。,all_zh,en,1,8,false

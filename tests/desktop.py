@@ -1,0 +1,88 @@
+"""Offline desktop integration tests. Pass bin directory, model directory, WAV, transcript."""
+import csv
+import http.client
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import wave
+from pathlib import Path
+
+bin_dir, models, source = map(lambda s: Path(s).resolve(), sys.argv[1:4])
+transcript = sys.argv[4]
+suffix = ".exe" if os.name == "nt" else ""
+cli = [bin_dir / ("gsv-cli" + suffix), "--models", models]
+
+
+def inspect(data, rate):
+    with wave.open(io.BytesIO(data), "rb") as wav:
+        assert wav.getframerate() == rate and wav.getsampwidth() == 2
+        assert wav.getnchannels() == 1 and wav.getnframes() > 1000
+        assert any(wav.readframes(wav.getnframes()))
+
+
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp)
+    (root / "ref.wav").write_bytes(source.read_bytes())
+    jobs = root / "batch.csv"
+    with jobs.open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f)
+        writer.writerow(["reference", "output", "text", "speed", "freeze", "extra"])
+        for name, speed, reuse, extra in [("原始", 1, "false", ""), ("fast", 1.5, "true", '["ref.wav"]')]:
+            writer.writerow(["ref.wav", name + ".wav", 'Hello, "world"!\nGood morning.', speed, reuse, extra])
+        writer.writerow(["ref.wav", "invalid.wav", "test", 10, "", ""])
+    proc = subprocess.run([*cli, "--csv", jobs, "--seed", "137"], capture_output=True)
+    assert proc.returncode == 2 and b"Record 3" in proc.stderr, proc.stderr
+    rows = list(map(json.loads, proc.stdout.splitlines()))
+    assert len(rows) == 2 and rows[1]["reused"] and not rows[0]["reused"], (proc.stdout, proc.stderr)
+    raw, fast = (root / "原始.wav").read_bytes(), (root / "fast.wav").read_bytes()
+    assert len(fast) < len(raw) and not (root / "invalid.wav").exists()
+    inspect(raw, 32000)
+    inspect(fast, 32000)
+    print("CSV quoting, UTF-8 paths, rate, semantic reuse and error status passed", flush=True)
+
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+server = subprocess.Popen([bin_dir / ("gsv-server" + suffix), "--models", models, "--port", str(port)])
+try:
+    def request(method, path, body=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=600)
+        try:
+            conn.request(method, path, body, headers or {})
+            response = conn.getresponse()
+            return response.status, response.headers, response.read()
+        finally:
+            conn.close()
+
+    for _ in range(100):
+        try:
+            assert request("GET", "/health")[0] == 200
+            break
+        except ConnectionRefusedError:
+            time.sleep(0.1)
+    defaults = json.loads(request("GET", "/defaults")[2])
+    assert request("POST", "/synthesize")[0] == 403
+    opts = dict(defaults, text="你好，今天天气很好。", version="v5turbo", seed=5213, steps=8,
+                prompt=transcript, promptLang="en")
+    boundary = "GSV-Integration-Boundary"
+    headers = {"Content-Type": "multipart/form-data; boundary=" + boundary, "X-GSV-Client": "1"}
+    def body(options):
+        start = (f'--{boundary}\r\nContent-Disposition: form-data; name="options"\r\n\r\n'
+                 f'{json.dumps(options)}\r\n--{boundary}\r\n'
+                 'Content-Disposition: form-data; name="reference"; filename="ref.wav"\r\n'
+                 'Content-Type: audio/wav\r\n\r\n')
+        return start.encode() + source.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    for invalid in ({"steps": 3}, {"prompt": ""}, {"unknown": True}, {"useG2pw": 0}):
+        assert request("POST", "/synthesize", body(opts | invalid), headers)[0] == 400
+    status, response_headers, wav = request("POST", "/synthesize", body(opts), headers)
+    assert status == 200 and response_headers["X-Seed"] == "5213", wav[:250]
+    inspect(wav, 48000)
+    print("HTTP defaults, validation, v5turbo and WAV passed")
+finally:
+    server.terminate()
+    server.wait(timeout=10)

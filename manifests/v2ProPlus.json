@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "version": "v2ProPlus",
+  "files": {
+    "filters": {
+      "file": "kaldi.f32",
+      "bytes": 81920,
+      "sha256": "6bdf945df85d38b7f3f0e0cfe2e0ce1b97999727b9986db1f9623127fc319e59"
+    },
+    "speaker": {
+      "file": "speaker.onnx",
+      "bytes": 144836548,
+      "sha256": "4d8497daf5266d1d821300b14bae729c59de71d592d5e070999c3d2bd575bc1c"
+    },
+    "prompt": {
+      "file": "prompt.onnx",
+      "bytes": 7082159,
+      "sha256": "3ebcb703b337c475d5978e000ce8a80c6ccb1ae255f00b1c5da83a2769a90f5b"
+    },
+    "reference": {
+      "file": "reference.onnx",
+      "bytes": 43239406,
+      "sha256": "1d1ee1699223126eb34b18f01fb60c6acb784907786560084efc166d8af559f5"
+    },
+    "encoder": {
+      "file": "encoder.onnx",
+      "bytes": 31669723,
+      "sha256": "750ba9294182bf410468bb166e38cf9143a5800b2c9347819793e07b686c7ba2"
+    },
+    "decoder": {
+      "file": "decoder.onnx",
+      "bytes": 185196190,
+      "sha256": "88b1cd753c8597677b1fb37cb15598c8e13b485d35d258f87d8e3ae9d7faa017"
+    }
+  },
+  "sampleRate": 32000
+}

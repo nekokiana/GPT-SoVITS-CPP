@@ -1,0 +1,202 @@
+{
+  "format": 1,
+  "version": "v5turbo",
+  "files": {
+    "prompt": {
+      "file": "prompt.onnx",
+      "bytes": 7082159,
+      "sha256": "2122c6236121d287689d68132d6f39f223b713a8efcd97603aeb9e977b67351f"
+    },
+    "reference": {
+      "file": "reference.onnx",
+      "bytes": 1154463,
+      "sha256": "cabcf8c1fb04f5d4bb7e54e3feecb5192e5bbbce15f178abcd1ec7a0940fe75a"
+    },
+    "encoder": {
+      "file": "encoder.onnx",
+      "bytes": 30618613,
+      "sha256": "c9ff61591b3a976702dda8d994f33c30c14426f8d65367b4be9475ee1ced245b"
+    },
+    "bridge": {
+      "file": "bridge.onnx",
+      "bytes": 117755783,
+      "sha256": "9f6f65763a6c8101e99b39c22e5a8ac66ee9cb2e8e8afd59c322c1865cfb818b"
+    },
+    "filters": {
+      "file": "mel.f32",
+      "bytes": 256400,
+      "sha256": "a78b336d450afdef2fd15193a8d03faebc11fced4c183cdc65c1abe9e3e11b30"
+    },
+    "vocoder": {
+      "file": "vocoder.onnx",
+      "bytes": 57751028,
+      "sha256": "dbd9f7864abe8460083980c9afee7ebc15bac1a2291b3bfe270d13ca2e83d0d9"
+    },
+    "condition": {
+      "file": "condition.onnx",
+      "bytes": 12901580,
+      "sha256": "10c6e762e1245abe4c7722e5b4be3fa88ed73f8a29c586576e5ae96e3420c96f"
+    },
+    "dit-0": {
+      "file": "dit-0.onnx",
+      "bytes": 17905279,
+      "sha256": "bee364a62402a5eeec4f2c91127cab0bf12e1a3c796bf5e34be04e89a0c113f0"
+    },
+    "dit-1": {
+      "file": "dit-1.onnx",
+      "bytes": 17905279,
+      "sha256": "bc8784974195d9e84deda9efa58c6c99e8067baf4bf02cc916282df5cfd33179"
+    },
+    "dit-2": {
+      "file": "dit-2.onnx",
+      "bytes": 17905279,
+      "sha256": "2590f7d7d9343c5ef46e57d50ab9f21ef7571db51e4edc4a06d435367ad02708"
+    },
+    "dit-3": {
+      "file": "dit-3.onnx",
+      "bytes": 17905279,
+      "sha256": "69f57b9cc2a9751b6d5956181cd313252488439ac6b251f87a720f84db787912"
+    },
+    "dit-trunk": {
+      "file": "dit-trunk.onnx",
+      "bytes": 8341835,
+      "sha256": "0969af0106ff458c32db2d7dbdf149fcf15c8994187b75c1be851d049f66557f"
+    },
+    "dit-4": {
+      "file": "dit-4.onnx",
+      "bytes": 17905279,
+      "sha256": "1dab69050a3b3ef7a406111c86a487c741040426a75caa5d34d15168e183c14f"
+    },
+    "dit-5": {
+      "file": "dit-5.onnx",
+      "bytes": 17905279,
+      "sha256": "9e1607058cab7446778f6d1d1b2a69030d27fd9dd4baad5a7104f2628b53d81c"
+    },
+    "dit-6": {
+      "file": "dit-6.onnx",
+      "bytes": 17905279,
+      "sha256": "f2b32c8ad6a5989158721d15cf0f848c9848f92392d7eade4a103e2fd0ae9b70"
+    },
+    "dit-7": {
+      "file": "dit-7.onnx",
+      "bytes": 17905279,
+      "sha256": "4c70717b778d46ba187e742085d07c4ce5cf8503e511cd73f6e782f2a6a722e5"
+    },
+    "dit-8": {
+      "file": "dit-8.onnx",
+      "bytes": 17905279,
+      "sha256": "a592bd0f7df4d4e01c825436b1981e0c722ce2103b97fb6c92223a900fa557ad"
+    },
+    "dit-9": {
+      "file": "dit-9.onnx",
+      "bytes": 17905279,
+      "sha256": "1b94ff9533d2af01133cc5c3fa55b253aa55661a0e95d930e74197e4f202d675"
+    },
+    "dit-10": {
+      "file": "dit-10.onnx",
+      "bytes": 17905279,
+      "sha256": "9b45248037bf7b5f8aceb213d551392740a7b6c4d874dd1b4e484b9e68e50322"
+    },
+    "dit-11": {
+      "file": "dit-11.onnx",
+      "bytes": 17905279,
+      "sha256": "3f593e345ba1fd30d4eb559e9f95fe9dba1482909c8fb93273dfc7cbc064c985"
+    },
+    "dit-12": {
+      "file": "dit-12.onnx",
+      "bytes": 17905279,
+      "sha256": "1abc4197597a0a0704926592766d6e6f98264d457d6f2a6b2a07a6d25c0c10cd"
+    },
+    "dit-13": {
+      "file": "dit-13.onnx",
+      "bytes": 17905279,
+      "sha256": "67435c8b1e6b1d98997aa79736ed0aed74e90407d1a5c883b0b0fbb207fab66f"
+    },
+    "dit-14": {
+      "file": "dit-14.onnx",
+      "bytes": 17905279,
+      "sha256": "4b979d608dc485d65e0a89641a355cbaf952a214cca5649b1a1e567aabd95707"
+    },
+    "dit-15": {
+      "file": "dit-15.onnx",
+      "bytes": 17905279,
+      "sha256": "baaddef916e4dcae705459a9c635cd0df3d9d430374c3fcd9c859981931d45f4"
+    },
+    "dit-16": {
+      "file": "dit-16.onnx",
+      "bytes": 17905279,
+      "sha256": "7919555536e10f847a7ad1e49fd718d89cf25058a714778ce1d01d96b56efdd0"
+    },
+    "dit-17": {
+      "file": "dit-17.onnx",
+      "bytes": 17905279,
+      "sha256": "99818fa3c5a4e3039d3f2fea18294a67573c427cdd198de8ce9ba633b2b57043"
+    },
+    "dit-18": {
+      "file": "dit-18.onnx",
+      "bytes": 17905279,
+      "sha256": "dbd41504382aac4ec22bcb44e40d84440fe67e916bba51f8d5f639171d82aa4c"
+    },
+    "dit-19": {
+      "file": "dit-19.onnx",
+      "bytes": 17905279,
+      "sha256": "90677c3efc4216af36ce0bb1b256b1c4865a165985097e2cd42d5e6c664d2114"
+    },
+    "dit-20": {
+      "file": "dit-20.onnx",
+      "bytes": 17905279,
+      "sha256": "c5c6135cd4d3bf0b551df57db2f37cef9dfd0da412880b35cfa036e7f19e2232"
+    },
+    "dit-21": {
+      "file": "dit-21.onnx",
+      "bytes": 17905279,
+      "sha256": "74ee848fd74fedf81e297e15dbac4dfa09f56d79ecb77d1e0f8d03c348c24d5f"
+    },
+    "dit-head": {
+      "file": "dit-head.onnx",
+      "bytes": 478592,
+      "sha256": "95eade2453387fefbec7ed732e46707818edede1bddb6937f7906c2eb2e01252"
+    },
+    "cache-diff": {
+      "file": "cache-diff.onnx",
+      "bytes": 992,
+      "sha256": "974c68f294a16dcee91e83765981f2d18289b5125ff2773c21d8eced7ab2926d"
+    },
+    "cache-sub": {
+      "file": "cache-sub.onnx",
+      "bytes": 159,
+      "sha256": "d550f9dd042aa913e207dc15effcf6009742c2070105ea8e922df7c5109e2f3c"
+    }
+  },
+  "sampleRate": 48000,
+  "steps": [
+    4,
+    8,
+    16,
+    32
+  ],
+  "dit": [
+    "dit-0",
+    "dit-1",
+    "dit-2",
+    "dit-3",
+    "dit-4",
+    "dit-5",
+    "dit-6",
+    "dit-7",
+    "dit-8",
+    "dit-9",
+    "dit-10",
+    "dit-11",
+    "dit-12",
+    "dit-13",
+    "dit-14",
+    "dit-15",
+    "dit-16",
+    "dit-17",
+    "dit-18",
+    "dit-19",
+    "dit-20",
+    "dit-21"
+  ]
+}
