@@ -130,7 +130,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $root = $env:VCPKG_INSTALLATION_ROOT
-          vcpkg install 'curl[core,schannel]:x64-windows' zlib:x64-windows
+          vcpkg install 'curl:x64-windows' zlib:x64-windows
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           curl.exe -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v$env:ORT/onnxruntime-win-x64-$env:ORT.zip" -o ort.zip
           Expand-Archive ort.zip -DestinationPath .
