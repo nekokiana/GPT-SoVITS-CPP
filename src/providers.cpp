@@ -1,11 +1,28 @@
 #include "internal.hpp"
 #include <cstdlib>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace {
 // OrtEnv may be shared by multiple engines. Never load a plugin named by an HTTP client.
-void webgpu(Ort::Env &env, Ort::SessionOptions &config, bool vulkan) {
+void webgpu(gsv_engine &engine, Ort::SessionOptions &config, bool vulkan) {
     static mutex registration;
     lock_guard<mutex> guard(registration);
+#ifdef _WIN32
+    if (vulkan && !engine.vulkanLoader) {
+        // Dawn may fail to resolve the bare loader name on Windows (error 87).
+        // Take one reference per engine, even when ORT shares an existing plugin.
+        HMODULE loader = LoadLibraryExW(L"vulkan-1.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!loader) {
+            const DWORD error = GetLastError();
+            throw runtime_error("Cannot load vulkan-1.dll from System32 (Windows error " +
+                                to_string(error) + "). Check the Vulkan driver.");
+        }
+        engine.vulkanLoader.reset(loader, [](HMODULE module) { FreeLibrary(module); });
+    }
+#endif
+    auto &env = engine.env;
     auto devices = [&] {
         vector<Ort::ConstEpDevice> result;
         for (auto d : env.GetEpDevices())
@@ -101,7 +118,7 @@ Ort::Session &gsv_engine::session(const string &key) {
         else if (backend == "cuda" && !frontend)
             config.AppendExecutionProvider_CUDA(OrtCUDAProviderOptions{});
         else if (backend == "webgpu" || backend == "vulkan")
-            webgpu(env, config, backend == "vulkan");
+            webgpu(*this, config, backend == "vulkan");
         else if (backend == "coreml")
             config.AppendExecutionProvider("CoreML", {});
         else if (backend == "xnnpack")

@@ -252,6 +252,8 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           python -c "import ctypes; lib=ctypes.CDLL('dist/bin/gsv.dll'); assert lib.gsv_abi_version()==1; print([getattr(lib,'gsv_'+n).__name__ for n in 'create destroy synthesize release defaults error'.split()])"
+      - name: Check explicit Windows provider failures and Vulkan loader lifetime
+        run: python tests/windows_providers.py dist/bin/gsv.dll
       - name: Prepare local reference and verified public models
         if: inputs.speech || startsWith(github.ref, 'refs/tags/v')
         shell: powershell

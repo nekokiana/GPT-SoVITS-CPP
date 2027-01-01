@@ -70,6 +70,10 @@ struct gsv_engine {
     J loadedDefaults;
     map<string, string> graphHashes;
     mutex lock;
+#ifdef _WIN32
+    // Destroy sessions and the ORT environment before releasing the system loader.
+    shared_ptr<void> vulkanLoader;
+#endif
     Ort::Env env{ORT_LOGGING_LEVEL_ERROR, "gsv"};
     Ort::SessionOptions opts;
     map<string, unique_ptr<Ort::Session>> sessions;
