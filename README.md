@@ -16,7 +16,7 @@ Native GPT-SoVITS inference with a stable C entry point, local WAV input/output,
 | Android | [Android 14 x86_64 模拟器](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53105576070) 实测 Java/JNI 两版合成，ARM64 编译通过，未测真机 |
 | iOS | [iPhone 16 Pro 模拟器](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53104558492) 实测 Swift 调用和两版合成，未测真机 |
 
-[跨平台测试说明](docs/BUILD.md#github-actions-跨平台测试) · [手动运行 GitHub Actions](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/workflows/platforms.yml)
+[跨平台测试说明](docs/BUILD.md#github-actions-跨平台测试) · [GitHub Actions 构建](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/workflows/platforms.yml)
 
 ## 开始使用
 
@@ -78,7 +78,7 @@ CLI 用 `--参数名 值`，JSON、HTTP、CSV 使用同名字段，区分大小�
 | --- | --- | --- |
 | text / prompt | 空 | 合成文本必填，参考文本与录音对应。每项上限 16 KiB |
 | version | v2ProPlus | v2ProPlus、v5turbo |
-| backend | auto | auto 和 cpu 使用 CPU。cuda、coreml、xnnpack 要求相应 ORT 执行提供程序，属于未实测的可选路径 |
+| backend | auto | auto 和 cpu 使用 CPU。[cuda、webgpu 和 vulkan](docs/BUILD.md#gpu) 在 Linux 实测。coreml 和 xnnpack 需另配执行提供程序，尚未实测 |
 | promptLang / targetLang | all_zh | all_zh、en、all_ja、all_ko、all_yue、zh、ja、ko、yue、auto、auto_yue |
 | refFree | false | v2ProPlus 可跳过参考文本，留空时自动跳过 |
 | speed / pause | 1 / 0.3 | 语速 0.6–1.65，段后静音 0.01–1 秒 |

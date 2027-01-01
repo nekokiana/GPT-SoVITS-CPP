@@ -1,5 +1,6 @@
 #pragma once
 #include "gsv.h"
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -26,6 +27,10 @@ int wmain(int argc, wchar_t **argv) {
         args.push_back(fs::path(argv[i]).u8string());
 #else
 int main(int argc, char **argv) {
+#if defined(__linux__) && !defined(__ANDROID__)
+    // Bound per-handle workspace for the 22 DiT sessions. Honor explicit tuning.
+    setenv("CUBLAS_WORKSPACE_CONFIG", ":16:8", 0);
+#endif
     Args args(argv + 1, argv + argc);
 #endif
     try {

@@ -33,14 +33,37 @@ macOS 调整为 libgsv.dylib，Windows 使用 bin/gsv.dll。直接调用测试�
 
 ## GitHub Actions 跨平台测试
 
-在 [Native platform checks](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/workflows/platforms.yml) 选择 Run workflow。工作流仅手动触发，对仓库只申请读取权限。也可用 GitHub CLI 指定平台。
+在 [Native platform checks](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/workflows/platforms.yml) 选择 Run workflow。main 推送与 PR 会自动构建和检查，纯 Markdown 改动除外。发布 vX.Y.Z 标签时自动跑全部平台的模型测试，全部成功后再发布 GitHub Release 和 SHA256SUMS。只有标签发布任务可写入仓库。也可用 GitHub CLI 指定平台。
 
 ```sh
 gh workflow run platforms.yml -f target=all -f speech=true
 ```
 
-- `target` 可选 `windows`、`apple`、`android`、`mobile` 和 `all`。Apple 任务在同一台 ARM64 Mac 上运行 macOS 和 iOS Simulator 测试。mobile 组合 Apple 和 Android 任务。
+- `target` 可选 `linux`、`windows`、`apple`、`android`、`mobile` 和 `all`。Apple 任务在同一台 ARM64 Mac 上运行 macOS 和 iOS Simulator 测试。mobile 组合 Apple 和 Android 任务。
 - `speech=false` 只验证编译、加载及接口。启用后，每台运行器各自从 ModelScope 下载 58 个公开资源，并校验仓库中固定的字节数和 SHA-256。参考 WAV 在运行器临时生成，无需提供真人音频或令牌。
 - 桌面端测试通过 CLI 和 HTTP 检查 CSV、输入错误、语义复用、输出速率和非静音波形。Windows 还从 Python 动态加载 DLL。手机端以 Swift 或 Java 调用相同 C ABI，分别验证 v2ProPlus 和 v5turbo。
 - Android 编译 arm64-v8a 和 x86_64，虚拟设备运行 x86_64。iOS 使用 arm64 模拟器切片。测试在模拟系统中启动命令行进程，不覆盖 APK、IPA 安装、应用签名、后台运行、商店上架或真机资源限制。
-- Windows 完整测试成功时提供短期的 `windows-x64-tested` 构建产物，保留一天，不含模型或录音。
+- 桌面产物含 CPU 运行库。linux-core 供自行配套 ONNX Runtime。移动端产物为 JNI 或模拟器库，需要集成对应运行库。不包含模型或录音。
+
+## GPU
+
+通过 CLI 的 `--backend`、HTTP 请求或 C ABI 的 JSON 字段 `backend` 选择。默认 auto 保持 CPU。Linux x64、Windows x64 构建链接 ORT 1.32.0，其他平台构建使用 1.22.0。不要混用不同版本的动态库。插件或设备不可用时显式请求会报错，启用后个别算子仍可由 ORT 放在 CPU 上执行。
+
+- **webgpu** 使用 [原生 WebGPU 插件](https://onnxruntime.ai/docs/execution-providers/WebGPU-ExecutionProvider.html)。从官方 onnxruntime-ep-webgpu 0.6.0 或 Microsoft.ML.OnnxRuntime.EP.WebGpu 包提取平台对应的提供程序，将环境变量 GSV_WEBGPU_LIBRARY 设置为受信任插件的绝对路径。Linux 使用 libonnxruntime_providers_webgpu.so。Windows 使用 onnxruntime_providers_webgpu.dll。路径只能由宿主程序配置。
+- **vulkan** 在同一原生插件中显式请求 Dawn 的 Vulkan 后端。要求驱动和插件支持 Vulkan。webgpu 由 Dawn 选择，Linux 下两者可能使用同一设备和图形 API。
+- **cuda** 在 Linux 下可使用 linux-core 配合 [官方 ORT GPU](https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0) 的 CUDA 12 或 13 版本。将同一包的 libonnxruntime.so.1、CUDA 和 shared 提供程序放入 lib，配置相应 NVIDIA 驱动、CUDA 运行库、cuBLAS、cuFFT、cuRAND 和 cuDNN 9 的搜索路径。不要用 CPU 库加载 CUDA 提供程序。
+
+CUDA 使用 I/O Binding 在显存中传递 GPT KV 缓存、DiT 隐层和缓存残差，主机读取采样 logits、漂移标量和速度场。配置 cuDNN HEURISTIC、按需增长的显存池和 TF32。Linux 命令行程序默认设置 CUBLAS_WORKSPACE_CONFIG=:16:8，保留已有值。嵌入动态库时由宿主在初始化 CUDA 前设置，此项可减少 22 层 DiT 同时持有 cuBLAS 句柄时的显存需求。
+
+在 Linux、RTX 5070 Laptop 8 GB、CUDA 13、ORT 1.32.0 上，用 5213 固定种子、短中文文本和同一英文参考，交替运行三轮独立 CLI 进程。下表为含初始化和文件写入的中位耗时。基线为相同工作区设置下的原 CUDA 配置，设 GSV_CUDA_BASELINE=1 可复测。v5turbo 为 4 步，较低步数可能出现电音。
+
+| 模型 | CUDA 基线 | 优化后 |
+| --- | ---: | ---: |
+| v2ProPlus | 4.833 s | 4.445 s |
+| v5turbo | 5.658 s | 5.212 s |
+
+```sh
+python3 tests/benchmark_gpu.py dist/bin/gsv-cli models ref.wav "Reference transcript"
+```
+
+只测了这台 Linux 笔记本上的 GPU。不同驱动、硬件、句长及缓存状态会改变结果。两组 v5turbo 输出的 PCM 哈希一致。v2ProPlus 同一种子的输出长度一致，PCM 不保证逐位相同。测试未评估主观音质。
