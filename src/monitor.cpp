@@ -4,8 +4,10 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #elif defined(_WIN32)
-#include <psapi.h>
 #include <windows.h>
+
+// psapi.h requires the Windows SDK types above.
+#include <psapi.h>
 #endif
 
 namespace {
