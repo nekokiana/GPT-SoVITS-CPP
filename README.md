@@ -2,7 +2,7 @@
 
 使用 ONNX Runtime 在本机运行原版 **v2ProPlus（32 kHz）** 和 **v5turbo（48 kHz）**。支持 C ABI、CSV 批量合成、本地 HTTP 服务和按需下载。桌面程序与移动端接口共用 C++17 核心。合成不依赖 Python、Node.js 或浏览器。
 
-[下载发行版](https://github.com/nekokiana/GPT-SoVITS-CPP/releases) · [模型仓库](https://modelscope.cn/models/leletxh/GPT-SoVITS-ONNX) · [构建和测试](docs/BUILD.md) · [Android 与 iOS](docs/MOBILE.md) · [导出模型](tools/web_onnx/README.md) · [JavaScript 版](https://github.com/nekokiana/GPT-SoVITS-JS)
+[下载发行版](https://github.com/nekokiana/GPT-SoVITS-CPP/releases) · [模型仓库](https://modelscope.cn/models/leletxh/GPT-SoVITS-ONNX) · [构建和测试](docs/BUILD.md) · [Android 与 iOS](docs/MOBILE.md) · [导出模型](https://github.com/nekokiana/GPT-SoVITS-ONNX-Exporter/blob/main/tools/web_onnx/README.md) · [JavaScript 版](https://github.com/nekokiana/GPT-SoVITS-JS)
 
 Native GPT-SoVITS inference with a stable C entry point, local WAV input/output, a CSV-capable CLI and a loopback HTTP server. The three desktop programs share the same model directory. Use voices you have permission to synthesize.
 
@@ -123,4 +123,4 @@ int speak(const void *wav, size_t bytes, FILE *output) {
 
 原生文本前端复用 ONNX 和词典。数字按位处理，普通话变调、英语词性、日语分词和韩语连读采用简化实现，混合语种识别也有差异。各语种的非静音测试仅证明流程可用。发音、重采样、浮点计算和随机采样都可能与 Python 或 JS 版不同。
 
-源自 [RVC-Boss/GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) 与 [GPT-SoVITS-JS](https://github.com/nekokiana/GPT-SoVITS-JS)，代码按 [MIT](LICENSE) 开源。[依赖许可](THIRD_PARTY.md)和[模型与词典许可](tools/web_onnx/NOTICE.md)分别适用。
+源自 [RVC-Boss/GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) 与 [GPT-SoVITS-JS](https://github.com/nekokiana/GPT-SoVITS-JS)，代码按 [MIT](LICENSE) 开源。[依赖许可](THIRD_PARTY.md)和[模型与词典许可](https://github.com/nekokiana/GPT-SoVITS-ONNX-Exporter/blob/main/tools/web_onnx/NOTICE.md)分别适用。

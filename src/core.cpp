@@ -34,7 +34,7 @@ static J options(const char *raw, size_t count) {
     };
     choice("steps", {4, 8, 16, 32});
     choice("ditCache", {"off", "auto", "f4", "f8", "f16"});
-    choice("backend", {"cpu", "auto", "cuda", "coreml", "xnnpack"});
+    choice("backend", {"cpu", "auto", "cuda", "vulkan", "webgpu", "coreml", "xnnpack"});
     choice("version", {"v2ProPlus", "v5turbo"});
     for (auto k : {"promptLang", "targetLang"})
         choice(k, {"all_zh", "zh", "en", "all_ja", "ja", "all_yue", "yue", "all_ko", "ko", "auto",
@@ -121,22 +121,21 @@ string gsv_engine::unpack(string key) {
     return out;
 }
 Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
-    auto &s = sessions[key];
-    if (!s) {
-        auto config = opts.Clone();
-        const string backend = optsJson.at("backend");
-        if (backend == "cuda")
-            config.AppendExecutionProvider_CUDA(OrtCUDAProviderOptions{});
-        else if (backend == "coreml")
-            config.AppendExecutionProvider("CoreML", {});
-        else if (backend == "xnnpack")
-            config.AppendExecutionProvider("XNNPACK", {});
-        s = make_unique<Ort::Session>(env, paths.at(key).c_str(), config);
-    }
+    auto *s = &session(key);
+    const bool bind = cudaBinding() && (key == "gpt" || key.rfind("dit-", 0) == 0 ||
+                                       key == "cache-sub" || key == "cache-diff");
+    Ort::IoBinding binding(nullptr);
+    if (bind)
+        binding = Ort::IoBinding(*s);
     auto mem = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
     vector<const char *> names, outputs;
     vector<Ort::Value> args;
     for (auto &[name, t] : inputs) {
+        if (t->device) {
+            require(bind, "Unexpected GPU tensor in CPU graph");
+            binding.BindInput(name.c_str(), *t->device);
+            continue;
+        }
         names.push_back(name.c_str());
         visit(
             [&](auto &a) {
@@ -155,15 +154,32 @@ Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
         owned.push_back(s->GetOutputNameAllocated(i, allocator));
         outputs.push_back(owned.back().get());
     }
-    auto values = s->Run(Ort::RunOptions{nullptr}, names.data(), args.data(), args.size(),
-                         outputs.data(), outputs.size());
+    vector<Ort::Value> values;
+    if (bind) {
+        // Keep the GPT KV cache, DiT hidden states and residuals on device. Only
+        // logits, the drift scalar and final velocity are consumed on the host.
+        Ort::MemoryInfo gpu("Cuda", OrtDeviceAllocator, 0, OrtMemTypeDefault);
+        for (size_t i = 0; i < names.size(); ++i)
+            binding.BindInput(names[i], args[i]);
+        for (const char *output : outputs) {
+            const bool host = key == "dit-head" || !strcmp(output, "logits") || !strcmp(output, "drift");
+            binding.BindOutput(output, host ? mem : gpu);
+        }
+        s->Run(Ort::RunOptions{nullptr}, binding);
+        values = binding.GetOutputValues();
+    } else {
+        values = s->Run(Ort::RunOptions{nullptr}, names.data(), args.data(), args.size(),
+                        outputs.data(), outputs.size());
+    }
     Map result;
     for (size_t i = 0; i < values.size(); i++) {
         auto meta = values[i].GetTensorTypeAndShapeInfo();
         auto n = meta.GetElementCount();
         auto &t = result[outputs[i]];
         t.shape = meta.GetShape();
-        if (meta.GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
+        if (values[i].GetTensorMemoryInfo().GetDeviceType() == OrtMemoryInfoDeviceType_GPU) {
+            t.device = make_shared<Ort::Value>(std::move(values[i]));
+        } else if (meta.GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
             auto p = values[i].GetTensorData<float>();
             t.data = F(p, p + n);
         } else {

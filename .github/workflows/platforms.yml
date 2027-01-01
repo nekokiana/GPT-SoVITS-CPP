@@ -1,11 +1,17 @@
 name: Native platform checks
 on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
   workflow_dispatch:
     inputs:
       target:
         type: choice
         description: Platform
-        options: [all, windows, apple, android, mobile]
+        options: [all, linux, windows, apple, android, mobile]
         default: all
       speech:
         description: Download pinned public models and test actual speech
@@ -17,8 +23,46 @@ env:
   ORT: 1.22.0
   PROMPT: Hello everyone. It is a beautiful day to go for a walk in the park.
 jobs:
+  linux:
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Linux core and desktop tools
+        run: |
+          curl -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v$ORT/onnxruntime-linux-x64-$ORT.tgz" | tar xz
+          sdk="$PWD/onnxruntime-linux-x64-$ORT"
+          cmake -S . -B build -DORT_ROOT="$sdk" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j 3
+          ctest --test-dir build --output-on-failure
+          cmake --install build --prefix dist
+          tar czf linux-core.tar.gz -C dist .
+          cp -a "$sdk"/lib/libonnxruntime.so* dist/lib/
+          mkdir -p dist/share/onnxruntime
+          cp "$sdk"/{LICENSE*,ThirdPartyNotices*} dist/share/onnxruntime/
+          dist/bin/gsv-cli --help
+          tar czf linux-x64.tar.gz -C dist .
+      - name: CPU synthesis
+        if: inputs.speech
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng
+          espeak-ng -s 145 -w ref.wav "$PROMPT"
+          python3 tests/platform_models.py
+          python3 tests/desktop.py dist/bin models ref.wav "$PROMPT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-core
+          path: linux-core.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: linux-x64.tar.gz
   apple:
-    if: inputs.target == 'all' || inputs.target == 'apple' || inputs.target == 'mobile'
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'apple' || inputs.target == 'mobile'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -53,6 +97,28 @@ jobs:
             -framework onnxruntime -framework CoreML -framework Accelerate -lc++ -lz \
             -Xlinker -rpath -Xlinker "$(dirname "$framework")" -o simulator-test
           codesign --force -s - simulator-test
+      - name: Package macOS tools and simulator library
+        run: |
+          cmake --install build --prefix dist
+          sdk="$PWD/onnxruntime-osx-arm64-$ORT"
+          cp -a "$sdk"/lib/*.dylib dist/lib/
+          mkdir -p dist/share/onnxruntime
+          cp "$sdk"/{LICENSE*,ThirdPartyNotices*} dist/share/onnxruntime/
+          dist/bin/gsv-cli --help
+          tar czf macos-arm64.tar.gz -C dist .
+          cp "$(find build-ios -name libgsv.a | head -1)" libgsv.a
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: macos-arm64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-arm64
+          path: |
+            libgsv.a
+            include/gsv.h
+            mobile/apple/
+            LICENSE
       - name: Boot iPhone simulator and call Swift
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
@@ -74,7 +140,7 @@ jobs:
         if: inputs.speech && !cancelled() && steps.resources.outcome == 'success'
         run: xcrun simctl spawn "$DEVICE" "$PWD/simulator-test" "$PWD/models" "$PWD/ref.wav"
   android:
-    if: inputs.target == 'all' || inputs.target == 'android' || inputs.target == 'mobile'
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'android' || inputs.target == 'mobile'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -94,6 +160,15 @@ jobs:
           sdk=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           javac --release 11 -encoding UTF-8 -d classes mobile/android/Gsv.java tests/JniSmoke.java
           "$sdk/d8" --min-api 26 --output test.zip $(find classes -name '*.class')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-jni
+          path: |
+            build-arm64-v8a/libgsv.so
+            build-x86_64/libgsv.so
+            mobile/android/Gsv.java
+            include/gsv.h
+            LICENSE
       - name: Boot Android emulator and call Java
         run: |
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
@@ -135,7 +210,7 @@ jobs:
         if: failure()
         run: tail -50 emulator.log || true
   windows:
-    if: inputs.target == 'all' || inputs.target == 'windows'
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'windows'
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -187,7 +262,6 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/direct.py dist/bin/gsv.dll models ref.wav "$env:PROMPT"
       - name: Include runtime notices in Windows build
-        if: inputs.speech
         run: |
           New-Item -ItemType Directory -Force dist/share/onnxruntime
           Copy-Item "onnxruntime-win-x64-$env:ORT/LICENSE*" dist/share/onnxruntime/
@@ -198,8 +272,7 @@ jobs:
             Copy-Item $_.FullName ("dist/share/" + $_.Directory.Name + "-copyright.txt")
           }
       - uses: actions/upload-artifact@v4
-        if: inputs.speech
         with:
-          name: windows-x64-tested
+          name: windows-x64
           path: dist/
-          retention-days: 1
+          retention-days: 14

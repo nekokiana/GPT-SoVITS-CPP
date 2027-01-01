@@ -1,6 +1,6 @@
 # Third-party notices
 
-The C++ code follows the [GPT-SoVITS browser port](https://github.com/nekokiana/GPT-SoVITS-JS) and includes its Python export tools. See [LICENSE](LICENSE) and the [model and dictionary notices](tools/web_onnx/NOTICE.md). The model weights and dictionaries are distributed separately. Keep the notices in the downloaded gpt/NOTICE.txt.
+The C++ code follows the [GPT-SoVITS browser port](https://github.com/nekokiana/GPT-SoVITS-JS) and uses the shared ONNX exporter. See [LICENSE](LICENSE) and the [model and dictionary notices](https://github.com/nekokiana/GPT-SoVITS-ONNX-Exporter/blob/main/tools/web_onnx/NOTICE.md). The model weights and dictionaries are distributed separately. Keep the notices in the downloaded gpt/NOTICE.txt.
 
 The following MIT-licensed components are used in builds. The full permission notice below applies to each copyright holder.
 
