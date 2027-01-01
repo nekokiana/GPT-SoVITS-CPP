@@ -24,6 +24,8 @@ env:
   PROMPT: Hello everyone. It is a beautiful day to go for a walk in the park.
 jobs:
   linux:
+    env:
+      ORT: 1.32.0
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'linux'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -212,6 +214,8 @@ jobs:
         if: failure()
         run: tail -50 emulator.log || true
   windows:
+    env:
+      ORT: 1.32.0
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'windows'
     runs-on: windows-2022
     timeout-minutes: 45
