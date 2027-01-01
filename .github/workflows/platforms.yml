@@ -11,7 +11,7 @@ on:
       target:
         type: choice
         description: Platform
-        options: [all, linux, windows, apple, android, mobile]
+        options: [all, linux, windows, apple, apple-intel, android, mobile]
         default: all
       speech:
         description: Download pinned public models and test actual speech
@@ -68,8 +68,10 @@ jobs:
           name: linux-x64
           path: linux-x64.tar.gz
   apple:
-    if: (github.event_name == 'push' && github.ref != 'refs/heads/dev') || github.event_name == 'pull_request' || inputs.target == 'all' || inputs.target == 'apple' || inputs.target == 'mobile'
-    runs-on: macos-15
+    if: (github.event_name == 'push' && github.ref != 'refs/heads/dev') || github.event_name == 'pull_request' || inputs.target == 'all' || inputs.target == 'apple' || inputs.target == 'apple-intel' || inputs.target == 'mobile'
+    runs-on: ${{ inputs.target == 'apple-intel' && 'macos-15-intel' || 'macos-15' }}
+    env:
+      APPLE_ARCH: ${{ inputs.target == 'apple-intel' && 'x86_64' || 'arm64' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -79,8 +81,8 @@ jobs:
         run: |
           uname -m
           xcodebuild -version
-          curl -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v$ORT/onnxruntime-osx-arm64-$ORT.tgz" | tar xz
-          cmake -S . -B build -DORT_ROOT="$PWD/onnxruntime-osx-arm64-$ORT" -DCMAKE_BUILD_TYPE=Release
+          curl -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v$ORT/onnxruntime-osx-${APPLE_ARCH}-$ORT.tgz" | tar xz
+          cmake -S . -B build -DORT_ROOT="$PWD/onnxruntime-osx-${APPLE_ARCH}-$ORT" -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j 3
           ctest --test-dir build --output-on-failure
           build/gsv-cli --help
@@ -93,11 +95,11 @@ jobs:
           framework=$(find "$PWD/ort" -path '*simulator*/onnxruntime.framework' -type d | head -1)
           test -n "$framework"
           cmake -S . -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+            -DCMAKE_OSX_ARCHITECTURES="$APPLE_ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
             -DGSV_TOOLS=OFF -DGSV_STATIC=ON -DORT_LIBRARY="$framework/onnxruntime"
           cmake --build build-ios --config Release --target gsv -- -quiet CODE_SIGNING_ALLOWED=NO
           lib=$(find build-ios -name libgsv.a | head -1)
-          xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios16.0-simulator \
+          xcrun --sdk iphonesimulator swiftc -target "${APPLE_ARCH}-apple-ios16.0-simulator" \
             -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -import-objc-header include/gsv.h \
             mobile/apple/GSV.swift tests/Simulator.swift "$lib" -F "$(dirname "$framework")" \
             -framework onnxruntime -framework CoreML -framework Accelerate -lc++ -lz \
@@ -106,20 +108,20 @@ jobs:
       - name: Package macOS tools and simulator library
         run: |
           cmake --install build --prefix dist
-          sdk="$PWD/onnxruntime-osx-arm64-$ORT"
+          sdk="$PWD/onnxruntime-osx-${APPLE_ARCH}-$ORT"
           cp -a "$sdk"/lib/*.dylib dist/lib/
           mkdir -p dist/share/onnxruntime
           cp "$sdk"/{LICENSE*,ThirdPartyNotices*} dist/share/onnxruntime/
           dist/bin/gsv-cli --help
-          tar czf macos-arm64.tar.gz -C dist .
+          tar czf "macos-${APPLE_ARCH}.tar.gz" -C dist .
           cp "$(find build-ios -name libgsv.a | head -1)" libgsv.a
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-arm64
-          path: macos-arm64.tar.gz
+          name: macos-${{ env.APPLE_ARCH }}
+          path: macos-${{ env.APPLE_ARCH }}.tar.gz
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-simulator-arm64
+          name: ios-simulator-${{ env.APPLE_ARCH }}
           path: |
             libgsv.a
             include/gsv.h
@@ -288,7 +290,7 @@ jobs:
           retention-days: 14
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, apple, android]
+    needs: [linux, windows, apple, apple-intel, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
