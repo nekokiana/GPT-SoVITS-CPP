@@ -42,13 +42,14 @@ void tensorrt(Ort::SessionOptions &config, bool half, const string &hash) {
                 "GSV_TRT_CACHE must be an existing absolute directory");
     string folder;
     if (cache) {
-        auto path = fs::u8path(cache) / "dynamic-v2" / hash;
+        auto path = fs::u8path(cache) / "dynamic-v3" / hash;
         fs::create_directories(path);
         folder = path.u8string();
         cache = folder.c_str();
     }
     // DiT always consumes [1, frames, 1024]. Cover every valid chunk so
     // a different tail length cannot trigger repeated TensorRT rebuilds.
+    // Optimize for full chunks, which account for most attention work.
     const char *keys[] = {
         "trt_fp16_enable",        "trt_max_workspace_size",  "trt_builder_optimization_level",
         "trt_min_subgraph_size",  "trt_profile_min_shapes",  "trt_profile_opt_shapes",
@@ -58,7 +59,7 @@ void tensorrt(Ort::SessionOptions &config, bool half, const string &hash) {
                             "1",
                             "8",
                             "x:1x1x1024",
-                            "x:1x512x1024",
+                            "x:1x1000x1024",
                             "x:1x1000x1024",
                             cache ? "1" : "0",
                             cache ? cache : ""};
