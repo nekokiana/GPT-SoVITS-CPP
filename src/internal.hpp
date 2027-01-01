@@ -62,6 +62,7 @@ struct Reference {
     I codes;
     F style, features, conditioning;
 };
+struct DecodeGraph;
 struct gsv_engine {
     fs::path root;
     map<string, fs::path> registry;
@@ -72,7 +73,13 @@ struct gsv_engine {
     Ort::Env env{ORT_LOGGING_LEVEL_ERROR, "gsv"};
     Ort::SessionOptions opts;
     map<string, unique_ptr<Ort::Session>> sessions;
-    void releaseSessions() noexcept { sessions.clear(); }
+    shared_ptr<DecodeGraph> decoder;
+    static constexpr int graphWindow = 640;
+    Map decodeStep(int id, int position, const T &past, int length, bool first);
+    void releaseSessions() noexcept {
+        decoder.reset();
+        sessions.clear();
+    }
     map<string, J> dicts;
     string japanese;
     string unpack(string);
@@ -94,7 +101,7 @@ struct gsv_engine {
     void checkpoint() const;
     int groupEnd(int start, int stop) const;
 
-    uint32_t hits = 0, total = 0, eligible = 0;
+    uint32_t hits = 0, total = 0, eligible = 0, graphSteps = 0;
     float minDrift = 0;
     explicit gsv_engine(const char *);
     void load(string version);

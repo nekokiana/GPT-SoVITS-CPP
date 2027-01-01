@@ -24,6 +24,7 @@ parser.add_argument('transcript')
 parser.add_argument('--backend', default='cpu')
 parser.add_argument('--profile', default='standard')
 parser.add_argument('--steps', type=int, default=4)
+parser.add_argument('--graph', action='store_true')
 parser.add_argument('--version', default='v5turbo')
 parser.add_argument('--check-dit', action='store_true', help='exercise the 16-step cache gates on v5turbo')
 parser.add_argument('--recovery', action='store_true')
@@ -45,7 +46,8 @@ for name, ret, params in [
 engine = lib.gsv_create(args.models.encode())
 assert engine, lib.gsv_error()
 assert not lib.gsv_register_model(engine, b"test", args.models.encode())
-model = json.dumps(dict(modelId="test", steps=args.steps, version=args.version, backend=args.backend, profile=args.profile)).encode()
+model = json.dumps(dict(modelId="test", steps=args.steps, version=args.version, backend=args.backend, profile=args.profile,
+                        cudaGraph=args.graph)).encode()
 raw = args.wav.read_bytes()
 buf = c.create_string_buffer(raw)
 clip = Bytes(c.addressof(buf), len(raw))
@@ -100,10 +102,6 @@ try:
     assert lib.gsv_load(engine, model) == 0, lib.gsv_error()
     loaded = status()
     assert loaded['model']['modelId'] == 'test'
-    assert 'cudaGraph' not in loaded['model']
-    assert lib.gsv_load(engine, b'{"cudaGraph":true}') and b"removed" in lib.gsv_error()
-    legacy = json.dumps(json.loads(model) | dict(cudaGraph=False)).encode()
-    assert not lib.gsv_load(engine, legacy) and status()['created'] == loaded['created']
     print("loaded", loaded['model'], round(time.perf_counter()-start, 3), loaded['sessions'], flush=True)
     assert not lib.gsv_load(engine, model) and status()['created'] == loaded['created']
     first = run()

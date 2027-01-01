@@ -54,7 +54,7 @@ static string digest(const fs::path &file) {
 }
 void gsv_engine::select(const J &settings, bool eager) {
     J model;
-    for (auto name : {"modelId", "version", "backend", "profile", "lowMemory"})
+    for (auto name : {"modelId", "version", "backend", "profile", "cudaGraph", "lowMemory"})
         model[name] = settings.at(name);
     if (model != active) {
         reset();

@@ -105,21 +105,29 @@ I generate(gsv_engine &e, const Features &ref, const Features &target, const I &
     set<int> seen(prompt.begin(), prompt.end());
     for (int step = 0; step < 1500; step++) {
         int rows = step ? 1 : n, cols = n + 1 + step;
-        F mask(rows * cols);
-        for (int r = 0; r < rows; r++) {
-            mask[r * cols] = -10000;
-            if (!step)
-                fill(mask.begin() + r * cols + 1 + max(text, r + 1), mask.begin() + (r + 1) * cols,
-                     -10000);
+        Map out;
+        if (step && e.optsJson.at("cudaGraph").get<bool>() && cols <= gsv_engine::graphWindow) {
+            out = e.decodeStep(input.i()[0], pos.i()[0], past, cols - 1, step == 1);
+        } else {
+            F mask(rows * cols);
+            for (int r = 0; r < rows; r++) {
+                mask[r * cols] = -10000;
+                if (!step)
+                    fill(mask.begin() + r * cols + 1 + max(text, r + 1),
+                         mask.begin() + (r + 1) * cols, -10000);
+            }
+            T m(std::move(mask), {rows, cols});
+            e.reclaim = step > 0 && step % 24 == 0;
+            Ort::Value present = bindPresent ? cache[step % 2].view(e, cols) : Ort::Value{nullptr};
+            out = e.run("gpt",
+                        {{"ids", &input},
+                         {"positions", &pos},
+                         {"bert", &bert},
+                         {"mask", &m},
+                         {"past", &past}},
+                        bindPresent ? &present : nullptr);
+            e.reclaim = false;
         }
-        T m(std::move(mask), {rows, cols});
-        e.reclaim = step > 0 && step % 24 == 0;
-        Ort::Value present = bindPresent ? cache[step % 2].view(e, cols) : Ort::Value{nullptr};
-        auto out = e.run(
-            "gpt",
-            {{"ids", &input}, {"positions", &pos}, {"bert", &bert}, {"mask", &m}, {"past", &past}},
-            bindPresent ? &present : nullptr);
-        e.reclaim = false;
         int t = rng.sample(out.at("logits").f(), seen, step, e.optsJson);
         if (t == 1024)
             break;

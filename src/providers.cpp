@@ -55,16 +55,17 @@ void tensorrt(Ort::SessionOptions &config, bool half, const string &hash) {
     Ort::ThrowOnError(api.UpdateTensorRTProviderOptions(raw, keys, values, cache ? 6 : 4));
     config.AppendExecutionProvider_TensorRT_V2(*options);
 }
-void cuda(Ort::SessionOptions &config) {
+void cuda(Ort::SessionOptions &config, bool capture) {
     const auto &api = Ort::GetApi();
     OrtCUDAProviderOptionsV2 *raw = nullptr;
     Ort::ThrowOnError(api.CreateCUDAProviderOptions(&raw));
     unique_ptr<OrtCUDAProviderOptionsV2, decltype(api.ReleaseCUDAProviderOptions)> options(
         raw, api.ReleaseCUDAProviderOptions);
     // Dynamic lengths and dozens of separate graphs make exhaustive cuDNN searches expensive.
-    const char *keys[] = {"cudnn_conv_algo_search", "arena_extend_strategy",
-                          "do_copy_in_default_stream", "use_tf32", "cudnn_conv_use_max_workspace"};
-    const char *values[] = {"HEURISTIC", "kSameAsRequested", "1", "1", "0"};
+    const char *keys[] = {"cudnn_conv_algo_search",       "arena_extend_strategy",
+                          "do_copy_in_default_stream",    "use_tf32",
+                          "cudnn_conv_use_max_workspace", "enable_cuda_graph"};
+    const char *values[] = {"HEURISTIC", "kSameAsRequested", "1", "1", "0", capture ? "1" : "0"};
     Ort::ThrowOnError(
         api.UpdateCUDAProviderOptions(raw, keys, values, sizeof(keys) / sizeof(*keys)));
     config.AppendExecutionProvider_CUDA_V2(*options);
@@ -80,7 +81,8 @@ Ort::Session &gsv_engine::session(const string &key) {
     auto &s = sessions[key];
     if (!s) {
         checkpoint();
-        guardMemory(fs::file_size(paths.at(key)));
+        const auto &path = paths.at(key == "gpt-step" ? "gpt" : key);
+        guardMemory(fs::file_size(path));
         auto config = opts.Clone();
         const string backend = optsJson.at("backend");
         // Keep the language frontend in system RAM on CUDA to leave room for the acoustic model.
@@ -94,7 +96,7 @@ Ort::Session &gsv_engine::session(const string &key) {
         if (backend == "tensorrt" && key.rfind("dit-group-", 0) == 0)
             tensorrt(config, optsJson.at("profile") == "fp16", graphHashes.at(key));
         if (cudaBinding() && !frontend)
-            cuda(config);
+            cuda(config, key == "gpt-step");
         else if (backend == "cuda" && !frontend)
             config.AppendExecutionProvider_CUDA(OrtCUDAProviderOptions{});
         else if (backend == "webgpu" || backend == "vulkan")
@@ -103,7 +105,7 @@ Ort::Session &gsv_engine::session(const string &key) {
             config.AppendExecutionProvider("CoreML", {});
         else if (backend == "xnnpack")
             config.AppendExecutionProvider("XNNPACK", {});
-        s = make_unique<Ort::Session>(env, paths.at(key).c_str(), config);
+        s = make_unique<Ort::Session>(env, path.c_str(), config);
         ++sessionCreates;
     }
     return *s;
