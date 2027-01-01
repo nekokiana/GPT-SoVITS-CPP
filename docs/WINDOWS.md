@@ -8,6 +8,17 @@ Windows 11 本机此前已验证 CPU 合成。使用同一段英文测试录音�
 
 使用预编译包时请保留 bin 下的全部 DLL。若提示缺少 MSVCP140 或 VCRUNTIME140 系列 DLL，请安装或更新微软 Visual C++ x64 运行库。在项目根目录可执行 `dist/bin/gsv-download.exe --models models --verify` 验证已有模型。
 
+## Windows Server 2022 常驻性能基线
+
+[dev 9502ec7 测试](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53136863421)通过了 Windows x64 构建、CLI、CSV、HTTP、DLL 和实际合成测试。Actions 运行器为 4 个逻辑处理器、约 16 GiB 内存，使用 ORT 1.32.0 CPU、v5turbo standard、16 步和种子 5213。参考录音由 Windows System.Speech 生成，目标为“你好，今天天气很好。”。输出 3.02 秒，加载 2.63 秒，首次合成 47.68 秒。
+
+| DiT | 热请求数 | 中位数 | P95 | 实时倍速 |
+| --- | ---: | ---: | ---: | ---: |
+| 自动 | 3 | 44.27 s | 44.48 s | 0.068× |
+| 关闭 | 3 | 44.24 s | 44.65 s | 0.068× |
+
+最近秩 P95 是各组最大值。7 次 WAV 哈希一致，39 个会话常驻。自动模式每次 8 个候选、0 次命中，最低漂移约 0.0441，高于阈值 0.02。进程工作集采样峰值 3784 MiB，卸载后 35 MiB。真机 GPU 和融合 FP32 固定输入另按[交接清单](../WINDOWS_HANDOFF.md)实测。手动运行 Windows 工作流并开启 speech 后，可从 `windows-cpu-benchmark` 下载 JSON 和 CSV。
+
 ## 从源码复测
 
 1. 检查 Git、CMake、Visual Studio 2022 或更新版的 MSVC 和 Windows SDK。准备 zlib、带 HTTPS 的 libcurl 7.85+ 以及 x64 ONNX Runtime 1.22+。可用 vcpkg 的 x64-windows 动态库。先检查本机已有依赖。
