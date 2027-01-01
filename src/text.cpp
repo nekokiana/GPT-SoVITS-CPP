@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include <sstream>
 namespace {
 using Words = vector<string>;
 Words chars(string s) {

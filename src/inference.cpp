@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include <sstream>
 #include <set>
 namespace {
 struct Random {
@@ -72,7 +73,7 @@ I generate(gsv_engine &e, const Features &ref, const Features &target, const I &
     F b = ref.bert;
     b.insert(b.end(), target.bert.begin(), target.bert.end());
     b.resize(n * 1024);
-    T bert(move(b), {n, 1024});
+    T bert(std::move(b), {n, 1024});
     T past(F(24 * 2 * 16 * 32), {24, 2, 16, 1, 32}), input = vec(ids), pos = vec(positions);
     set<int> seen(prompt.begin(), prompt.end());
     for (int step = 0; step < 1500; step++) {
@@ -84,7 +85,7 @@ I generate(gsv_engine &e, const Features &ref, const Features &target, const I &
                 fill(mask.begin() + r * cols + 1 + max(text, r + 1), mask.begin() + (r + 1) * cols,
                      -10000);
         }
-        T m(move(mask), {rows, cols});
+        T m(std::move(mask), {rows, cols});
         auto out = e.run(
             "gpt",
             {{"ids", &input}, {"positions", &pos}, {"bert", &bert}, {"mask", &m}, {"past", &past}});
@@ -93,7 +94,7 @@ I generate(gsv_engine &e, const Features &ref, const Features &target, const I &
             break;
         tokens.push_back(t);
         seen.insert(t);
-        past = move(out.at("present"));
+        past = std::move(out.at("present"));
         input = vec({t + 732});
         pos = vec({4000 + int(prompt.size()) + step});
         if (!step)
@@ -138,15 +139,15 @@ F encode(gsv_engine &e, const I &codes, const I &phones, T &ge, double speed, bo
             for (int c = 0; c < 192; c++)
                 y[c * count + i] = x[c * n + j] * (1 - w) + x[c * n + min(n - 1, j + 1)] * w;
         }
-        x = move(y);
+        x = std::move(y);
         n = count;
     }
     if (pro)
         return x;
-    auto encoded = tensor(move(x), 192);
+    auto encoded = tensor(std::move(x), 192);
     F m(2 * n);
     fill_n(m.begin(), speed == 1 ? 2 * n : min(2 * n, int(codes.size() * 4 / speed) + 1), 1);
-    auto mask = tensor(move(m), 1);
+    auto mask = tensor(std::move(m), 1);
     return e.run("bridge", {{"encoded", &encoded}, {"ge", &ge}, {"mask", &mask}})
         .at("features")
         .f();
@@ -200,17 +201,17 @@ struct Branch {
             } else {
                 mid = blocks(first, front, 22);
                 residual = sub(mid);
-                prev = move(diff.at("signal"));
+                prev = std::move(diff.at("signal"));
             }
         } else
-            mid = blocks(move(trunk), 0, 22);
+            mid = blocks(std::move(trunk), 0, 22);
         return e.run("dit-head", {{"x", &mid}, {"step", &step}}).at("out").f();
     }
 };
 F diffuse(gsv_engine &e, F features, const F &prompt, Random &rng) {
     int n = features.size() / 512, ref = prompt.size() / 100, steps = e.optsJson["steps"];
     double cfg = e.optsJson["cfg"];
-    T feat = tensor(move(features), 512), m = tensor(join(prompt, F((n - ref) * 100), 100), 100);
+    T feat = tensor(std::move(features), 512), m = tensor(join(prompt, F((n - ref) * 100), 100), 100);
     auto cond = e.run("condition", {{"features", &feat}, {"mel", &m}});
     Branch positive(e, cond.at("positive")), negative(e, cond.at("negative"));
     T x = tensor(rng.noise(n * 100, .875), 100);
@@ -304,7 +305,7 @@ F gsv_engine::infer(vector<Voice> &clips, bool &reused) {
         if (pro) {
             F fb = speaker(clips[i].low, bank);
             int frames = fb.size() / 80;
-            T f(move(fb), {1, frames, 80});
+            T f(std::move(fb), {1, frames, 80});
             sp = run("speaker", {{"fbank", &f}}).at("speaker_vector");
             sp.shape = {1, 20480};
             args["speaker"] = &sp;
@@ -338,7 +339,7 @@ F gsv_engine::infer(vector<Voice> &clips, bool &reused) {
                 features = rolling(reference, section, 512);
                 m = rolling(conditioning, next, 100);
             }
-            x = move(all);
+            x = std::move(all);
             for (float &v : x)
                 v = (v + 1) * 7 - 12;
         }
@@ -354,6 +355,6 @@ F gsv_engine::infer(vector<Voice> &clips, bool &reused) {
         out.resize(out.size() + lround((pro ? 32000 : 48000) * pause));
         require(out.size() < 64000000, "Audio too long");
     }
-    history = move(job);
+    history = std::move(job);
     return out;
 }

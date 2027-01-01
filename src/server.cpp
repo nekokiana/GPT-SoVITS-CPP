@@ -52,7 +52,7 @@ static int execute(const Args &args) {
                     assignOption(o, k, v.content);
             Args clips = {form.get_file("reference").content};
             for (auto &item : form.get_files("extra"))
-                clips.push_back(move(item.content));
+                clips.push_back(std::move(item.content));
             Output result(engine, o, clips);
             res.set_header("X-Seed", to_string(result.data.seed));
             res.set_header("X-Sample-Rate", to_string(result.data.rate));

@@ -5,7 +5,7 @@ on:
       target:
         type: choice
         description: Platform
-        options: [all, windows, apple, android]
+        options: [all, windows, apple, android, mobile]
         default: all
       speech:
         description: Download pinned public models and test actual speech
@@ -18,7 +18,7 @@ env:
   PROMPT: Hello everyone. It is a beautiful day to go for a walk in the park.
 jobs:
   apple:
-    if: inputs.target == 'all' || inputs.target == 'apple'
+    if: inputs.target == 'all' || inputs.target == 'apple' || inputs.target == 'mobile'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -73,7 +73,7 @@ jobs:
         if: inputs.speech && !cancelled() && steps.resources.outcome == 'success'
         run: xcrun simctl spawn "$DEVICE" "$PWD/simulator-test" "$PWD/models" "$PWD/ref.wav"
   android:
-    if: inputs.target == 'all' || inputs.target == 'android'
+    if: inputs.target == 'all' || inputs.target == 'android' || inputs.target == 'mobile'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

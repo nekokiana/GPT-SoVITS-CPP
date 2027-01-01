@@ -1,5 +1,8 @@
 #pragma once
 #include "gsv.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <json.hpp>
@@ -8,6 +11,8 @@
 #include <onnxruntime_cxx_api.h>
 #include <random>
 #include <variant>
+#include <vector>
+#include <utility>
 using namespace std;
 namespace fs = std::filesystem;
 using J = nlohmann::json;
@@ -22,7 +27,7 @@ struct T {
     variant<F, I, L> data;
     L shape;
     T() = default;
-    template <typename A> T(vector<A> x, L dims) : data(move(x)), shape(move(dims)) {}
+    template <typename A> T(vector<A> x, L dims) : data(std::move(x)), shape(std::move(dims)) {}
     F &f() { return get<F>(data); }
     I &i() { return get<I>(data); }
 };
@@ -65,13 +70,13 @@ struct gsv_engine {
 };
 inline T tensor(F x, int64_t channels) {
     auto n = int64_t(x.size()) / channels;
-    return T(move(x), {1, channels, n});
+    return T(std::move(x), {1, channels, n});
 }
 inline T ints(I x) {
     int64_t n = x.size();
-    return T(move(x), {1, n});
+    return T(std::move(x), {1, n});
 }
 inline T vec(I x) {
     int64_t n = x.size();
-    return T(move(x), {n});
+    return T(std::move(x), {n});
 }

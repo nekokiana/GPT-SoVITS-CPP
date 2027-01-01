@@ -26,7 +26,7 @@ static vector<Args> csv(const string &data) {
             closed = false;
             if (c != ',') {
                 if (row.size() != 1 || !row[0].empty())
-                    rows.push_back(move(row));
+                    rows.push_back(std::move(row));
                 row.clear();
                 if (c == '\r' && i + 1 < data.size() && data[i + 1] == '\n')
                     i++;
