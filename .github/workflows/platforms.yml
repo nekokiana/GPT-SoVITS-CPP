@@ -2,6 +2,11 @@ name: Native platform checks
 on:
   workflow_dispatch:
     inputs:
+      target:
+        type: choice
+        description: Platform
+        options: [all, windows, apple, android]
+        default: all
       speech:
         description: Download pinned public models and test actual speech
         type: boolean
@@ -13,6 +18,7 @@ env:
   PROMPT: Hello everyone. It is a beautiful day to go for a walk in the park.
 jobs:
   apple:
+    if: inputs.target == 'all' || inputs.target == 'apple'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -67,6 +73,7 @@ jobs:
         if: inputs.speech && !cancelled() && steps.resources.outcome == 'success'
         run: xcrun simctl spawn "$DEVICE" "$PWD/simulator-test" "$PWD/models" "$PWD/ref.wav"
   android:
+    if: inputs.target == 'all' || inputs.target == 'android'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -110,3 +117,55 @@ jobs:
       - name: Emulator diagnostics
         if: failure()
         run: tail -50 emulator.log || true
+  windows:
+    if: inputs.target == 'all' || inputs.target == 'windows'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build MSVC x64 DLL, import library and executables
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = $env:VCPKG_INSTALLATION_ROOT
+          vcpkg install 'curl[core,schannel]:x64-windows' zlib:x64-windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          curl.exe -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v$env:ORT/onnxruntime-win-x64-$env:ORT.zip" -o ort.zip
+          Expand-Archive ort.zip -DestinationPath .
+          $ort = "$pwd/onnxruntime-win-x64-$env:ORT"
+          cmake -S . -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$root/scripts/buildsystems/vcpkg.cmake" "-DORT_ROOT=$ort"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release --parallel 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "$ort/lib/*.dll" build/Release/
+          ctest --test-dir build -C Release --output-on-failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --install build --config Release --prefix dist
+          Copy-Item build/Release/*.dll dist/bin/ -Force
+          if (!(Test-Path dist/lib/gsv.lib)) { throw 'Missing import library' }
+          foreach ($tool in 'cli','download','server') {
+            & "dist/bin/gsv-$tool.exe" --help
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          python -c "import ctypes; lib=ctypes.CDLL('dist/bin/gsv.dll'); assert lib.gsv_abi_version()==1; print([getattr(lib,'gsv_'+n).__name__ for n in 'create destroy synthesize release defaults error'.split()])"
+      - name: Prepare local reference and verified public models
+        if: inputs.speech
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $tts = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $tts.Rate = -1
+          $tts.SetOutputToWaveFile("$pwd/ref.wav")
+          $tts.Speak($env:PROMPT)
+          $tts.Dispose()
+          python tests/platform_models.py
+      - name: Windows CLI, CSV, HTTP and DLL synthesis
+        if: inputs.speech
+        run: |
+          dist/bin/gsv-download.exe --models models --verify
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/desktop.py dist/bin models ref.wav "$env:PROMPT"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/direct.py dist/bin/gsv.dll models ref.wav "$env:PROMPT"
