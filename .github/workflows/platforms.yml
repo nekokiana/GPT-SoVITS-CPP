@@ -1,0 +1,112 @@
+name: Native platform checks
+on:
+  workflow_dispatch:
+    inputs:
+      speech:
+        description: Download pinned public models and test actual speech
+        type: boolean
+        default: true
+permissions:
+  contents: read
+env:
+  ORT: 1.22.0
+  PROMPT: Hello everyone. It is a beautiful day to go for a walk in the park.
+jobs:
+  apple:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build macOS library and desktop tools
+        run: |
+          uname -m
+          xcodebuild -version
+          curl -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v$ORT/onnxruntime-osx-arm64-$ORT.tgz" | tar xz
+          cmake -S . -B build -DORT_ROOT="$PWD/onnxruntime-osx-arm64-$ORT" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j 3
+          ctest --test-dir build --output-on-failure
+          build/gsv-cli --help
+      - name: Build iOS simulator library and Swift test
+        run: |
+          curl -fsSL --retry 3 "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-$ORT.zip" -o runtime.zip
+          unzip -q runtime.zip -d ort
+          framework=$(find "$PWD/ort" -path '*simulator*/onnxruntime.framework' -type d | head -1)
+          test -n "$framework"
+          cmake -S . -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+            -DGSV_TOOLS=OFF -DGSV_STATIC=ON -DORT_LIBRARY="$framework/onnxruntime"
+          cmake --build build-ios --config Release --target gsv -- -quiet CODE_SIGNING_ALLOWED=NO
+          lib=$(find build-ios -name libgsv.a | head -1)
+          xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios16.0-simulator \
+            -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -import-objc-header include/gsv.h \
+            mobile/apple/GSV.swift tests/Simulator.swift "$lib" -F "$(dirname "$framework")" \
+            -framework onnxruntime -framework CoreML -framework Accelerate -lc++ -lz \
+            -Xlinker -rpath -Xlinker "$(dirname "$framework")" -o simulator-test
+          codesign --force -s - simulator-test
+      - name: Boot iPhone simulator and call Swift
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$device" -b
+          mkdir -p probe/gpt
+          echo '{}' > probe/gpt/manifest.json
+          xcrun simctl spawn "$device" "$PWD/simulator-test" "$PWD/probe"
+      - name: Prepare public models and synthetic test reference
+        id: resources
+        if: inputs.speech
+        run: |
+          brew install espeak
+          espeak -s 150 -w ref.wav "$PROMPT"
+          python3 tests/platform_models.py
+      - name: macOS desktop synthesis
+        if: inputs.speech
+        run: python3 tests/desktop.py build models ref.wav "$PROMPT"
+      - name: iOS simulator synthesis
+        if: inputs.speech && !cancelled() && steps.resources.outcome == 'success'
+        run: xcrun simctl spawn "$DEVICE" "$PWD/simulator-test" "$PWD/models" "$PWD/ref.wav"
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile Android x86_64 and arm64-v8a JNI
+        run: |
+          curl -fsSL --retry 3 "https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/$ORT/onnxruntime-android-$ORT.aar" -o runtime.aar
+          unzip -q runtime.aar 'jni/*' -d runtime
+          for abi in arm64-v8a x86_64; do
+            cmake -S . -B "build-$abi" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-26 -DGSV_TOOLS=OFF -DGSV_JNI=ON \
+              -DCMAKE_BUILD_TYPE=Release -DORT_LIBRARY="$PWD/runtime/jni/$abi/libonnxruntime.so"
+            cmake --build "build-$abi" -j 3
+          done
+          sdk=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          javac --release 11 -encoding UTF-8 -d classes mobile/android/Gsv.java tests/JniSmoke.java
+          "$sdk/d8" --min-api 26 --output test.zip $(find classes -name '*.class')
+      - name: Boot Android emulator and call Java
+        run: |
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          image='system-images;android-34;default;x86_64'
+          sdkmanager "$image" "emulator"
+          echo no | avdmanager create avd -n gsv -k "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd gsv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4608 -partition-size 8192 >emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell 'mkdir -p /data/local/tmp/gsv/probe/gpt; echo "{}" > /data/local/tmp/gsv/probe/gpt/manifest.json'
+          adb push test.zip build-x86_64/libgsv.so runtime/jni/x86_64/libonnxruntime.so /data/local/tmp/gsv/
+          adb shell 'cd /data/local/tmp/gsv && chmod 444 test.zip && LD_LIBRARY_PATH=$PWD dalvikvm -Djava.library.path=$PWD -cp test.zip JniSmoke probe'
+      - name: Android emulator synthesis
+        if: inputs.speech
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak
+          espeak -s 150 -w ref.wav "$PROMPT"
+          python3 tests/platform_models.py
+          adb push models ref.wav /data/local/tmp/gsv/
+          adb shell 'cd /data/local/tmp/gsv && LD_LIBRARY_PATH=$PWD dalvikvm -Xmx512m -Djava.library.path=$PWD -cp test.zip JniSmoke models ref.wav'
+      - name: Emulator diagnostics
+        if: failure()
+        run: tail -50 emulator.log || true
