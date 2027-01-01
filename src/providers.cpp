@@ -65,7 +65,7 @@ void tensorrt(Ort::SessionOptions &config, bool half, const string &hash) {
     Ort::ThrowOnError(api.UpdateTensorRTProviderOptions(raw, keys, values, cache ? 9 : 7));
     config.AppendExecutionProvider_TensorRT_V2(*options);
 }
-void cuda(Ort::SessionOptions &config) {
+void cuda(Ort::SessionOptions &config, bool decoder) {
     const auto &api = Ort::GetApi();
     OrtCUDAProviderOptionsV2 *raw = nullptr;
     Ort::ThrowOnError(api.CreateCUDAProviderOptions(&raw));
@@ -74,7 +74,10 @@ void cuda(Ort::SessionOptions &config) {
     // Dynamic lengths and dozens of separate graphs make exhaustive cuDNN searches expensive.
     const char *keys[] = {"cudnn_conv_algo_search", "arena_extend_strategy",
                           "do_copy_in_default_stream", "use_tf32", "cudnn_conv_use_max_workspace"};
-    const char *values[] = {"HEURISTIC", "kSameAsRequested", "1", "1", "0"};
+    // GPT changes KV length on each token. Pool variable-sized temporaries
+    // instead of allocating and freeing a new CUDA block for each shape.
+    const char *values[] = {"HEURISTIC", decoder ? "kNextPowerOfTwo" : "kSameAsRequested", "1", "1",
+                            "0"};
     Ort::ThrowOnError(
         api.UpdateCUDAProviderOptions(raw, keys, values, sizeof(keys) / sizeof(*keys)));
     config.AppendExecutionProvider_CUDA_V2(*options);
@@ -104,7 +107,7 @@ Ort::Session &gsv_engine::session(const string &key) {
         if (backend == "tensorrt" && key.rfind("dit-group-", 0) == 0)
             tensorrt(config, optsJson.at("profile") == "fp16", graphHashes.at(key));
         if (cudaBinding() && !frontend)
-            cuda(config);
+            cuda(config, key == "gpt");
         else if (backend == "cuda" && !frontend)
             config.AppendExecutionProvider_CUDA(OrtCUDAProviderOptions{});
         else if (backend == "webgpu" || backend == "vulkan")
