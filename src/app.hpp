@@ -84,7 +84,7 @@ static void assignOption(Json &o, const string &k, const string &v) {
     if (k == "reference" || k == "output" || (defaults.contains(k) && defaults.at(k).is_string()))
         o[k] = v;
     else {
-        check(k == "extra" || defaults.contains(k), "Unknown field: " + k);
+        check(k == "extra" || k == "cudaGraph" || defaults.contains(k), "Unknown field: " + k);
         o[k] = Json::parse(v);
     }
 }

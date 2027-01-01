@@ -9,13 +9,19 @@ static int failure(const char *msg) noexcept {
     return -1;
 }
 static const string defaults =
-    R"({"modelId":"default","version":"v2ProPlus","backend":"auto","lowMemory":false,"profile":"standard","cudaGraph":false,"prompt":"","text":"","promptLang":"all_zh","targetLang":"all_zh","refFree":false,"speed":1,"pause":0.3,"topK":15,"topP":1,"temperature":1,"repetition":1.35,"seed":-1,"freeze":false,"steps":4,"cfg":0,"useG2pw":true,"ditCache":"off","ditFront":-1,"ditThreshold":0.02,"ditWarmup":8,"ditDownsample":4})";
+    R"({"modelId":"default","version":"v2ProPlus","backend":"auto","lowMemory":false,"profile":"standard","prompt":"","text":"","promptLang":"all_zh","targetLang":"all_zh","refFree":false,"speed":1,"pause":0.3,"topK":15,"topP":1,"temperature":1,"repetition":1.35,"seed":-1,"freeze":false,"steps":4,"cfg":0,"useG2pw":true,"ditCache":"off","ditFront":-1,"ditThreshold":0.02,"ditWarmup":8,"ditDownsample":4})";
 static J options(const char *raw, size_t count, const J &inherit = nullptr) {
     J o = J::parse(defaults), input = J::parse(raw);
     if (inherit.is_object())
         o.update(inherit);
     require(input.is_object(), "options must be a JSON object");
     for (auto &[k, v] : input.items()) {
+        // Accept saved v0.3 preview settings with replay disabled.
+        if (k == "cudaGraph") {
+            require(v.is_boolean() && !v.get<bool>(),
+                    "CUDA Graph was removed. Omit cudaGraph and use TensorRT directly.");
+            continue;
+        }
         require(o.contains(k), "Unknown option: " + k);
         require(o[k].type() == v.type() || (o[k].is_number() && v.is_number()),
                 "Invalid type: " + k);
@@ -49,8 +55,6 @@ static J options(const char *raw, size_t count, const J &inherit = nullptr) {
             "Native DiT profiles require v5turbo");
     require(o["backend"] != "tensorrt" || o["profile"] != "standard",
             "TensorRT requires a native DiT profile");
-    require(!o["cudaGraph"].get<bool>() || o["backend"] == "tensorrt",
-            "CUDA Graph requires TensorRT");
 
     for (auto k : {"promptLang", "targetLang"})
         choice(k, {"all_zh", "zh", "en", "all_ja", "ja", "all_yue", "yue", "all_ko", "ko", "auto",
@@ -321,6 +325,7 @@ int gsv_load(gsv_engine *e, const char *json) {
         touched = true;
         e->select(settings, true);
         e->loadedDefaults = J::parse(json);
+        e->loadedDefaults.erase("cudaGraph");
     });
 }
 int gsv_unload(gsv_engine *e) {
@@ -379,7 +384,7 @@ int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size
         e->progress = 4;
         e->publish("running");
         bool reused = false;
-        e->hits = e->total = e->eligible = e->graphSteps = 0;
+        e->hits = e->total = e->eligible = 0;
         e->minDrift = 0;
         F audio = e->infer(voices, reused);
         e->checkpoint();
@@ -396,7 +401,6 @@ int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size
                       {"steps", o["version"] == "v5turbo" ? o["steps"] : J(nullptr)},
                       {"referenceHit", e->referenceHit},
                       {"cacheHits", e->hits},
-                      {"graphSteps", e->graphSteps},
                       {"cacheEligible", e->eligible},
                       {"cacheMinDrift", e->eligible ? J(e->minDrift) : J(nullptr)},
                       {"cacheThreshold", o["ditThreshold"]},

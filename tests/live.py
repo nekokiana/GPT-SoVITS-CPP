@@ -44,7 +44,7 @@ def generate(options, expected=200):
     assert data[:4] == b'RIFF' and len(data) > 10000 and any(data[44:])
     s = status()
     digest = hashlib.sha256(data).hexdigest()[:16]
-    print(options['backend'], options.get('cudaGraph'), len(data), digest, s['sessions'],
+    print(options['backend'], len(data), digest, s['sessions'],
           s['last']['latencyMs'], s['device'].get('gpuUsedMiB'), flush=True)
     return digest
 
@@ -63,13 +63,13 @@ with concurrent.futures.ThreadPoolExecutor() as pool:
     assert status()['sessions'] == 0
 
 samples = {}
-for graph in (False, True):
+for repeat in range(2):
     for speed in (1, 1.35, 1):
-        digest = generate(opts | dict(cudaGraph=graph, speed=speed))
+        digest = generate(opts | dict(speed=speed))
         assert digest == samples.setdefault(speed, digest)
     for _ in range(2):
-        digest = generate(opts | dict(cudaGraph=graph, steps=16, cfg=.25, ditCache='f4', ditThreshold=.05))
+        digest = generate(opts | dict(steps=16, cfg=.25, ditCache='f4', ditThreshold=.05))
         assert digest == samples.setdefault("cfg", digest)
-generate(opts | dict(modelId='default', version='v2ProPlus', profile='standard', backend='cuda', cudaGraph=False))
+generate(opts | dict(modelId='default', version='v2ProPlus', profile='standard', backend='cuda'))
 request('/model/unload', b'')
 assert status()['sessions'] == 0
