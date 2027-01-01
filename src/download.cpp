@@ -42,7 +42,7 @@ static void fetch(const string &url, const fs::path &dest, const Json &item) {
     auto set = [&](CURLoption k, auto v) {
         check(curl_easy_setopt(h.get(), k, v) == CURLE_OK, "Unsupported libcurl option");
     };
-    set(CURLOPT_USERAGENT, "GPT-SoVITS-CPP/0.1.0");
+    set(CURLOPT_USERAGENT, "GPT-SoVITS-CPP/" GSV_VERSION);
     set(CURLOPT_URL, url.c_str());
     set(CURLOPT_PROTOCOLS_STR, "https");
     set(CURLOPT_REDIR_PROTOCOLS_STR, "https");

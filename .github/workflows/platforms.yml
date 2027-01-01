@@ -48,6 +48,7 @@ jobs:
           mkdir -p dist/share/onnxruntime
           cp "$sdk"/{LICENSE*,ThirdPartyNotices*} dist/share/onnxruntime/
           dist/bin/gsv-cli --help
+          cp -r README.md docs examples dist/
           tar czf linux-x64.tar.gz -C dist .
       - name: CPU synthesis
         if: inputs.speech || startsWith(github.ref, 'refs/tags/v')
@@ -113,6 +114,7 @@ jobs:
           mkdir -p dist/share/onnxruntime
           cp "$sdk"/{LICENSE*,ThirdPartyNotices*} dist/share/onnxruntime/
           dist/bin/gsv-cli --help
+          cp -r README.md docs examples dist/
           tar czf "macos-${APPLE_ARCH}.tar.gz" -C dist .
           cp "$(find build-ios -name libgsv.a | head -1)" libgsv.a
       - uses: actions/upload-artifact@v4
@@ -314,6 +316,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -334,6 +339,10 @@ jobs:
           done
           cd release
           sha256sum *.tar.gz *.zip > SHA256SUMS
+          notes="../docs/releases/$TAG.md"
+          if [[ ! -s "$notes" ]]; then
+            notes="../release-notes.md"
+            echo "GitHub Actions builds. Desktop packages include CPU ONNX Runtime. GPU providers and models are separate. See README and docs/BUILD.md." > "$notes"
+          fi
           gh release create "$TAG" --verify-tag --title "GPT-SoVITS C++ $TAG" \
-            --notes "GitHub Actions builds. Desktop packages include CPU ONNX Runtime. GPU providers and models are separate. Android JNI and iOS Simulator libraries require the matching mobile runtime. See README and docs/BUILD.md." \
-            *.tar.gz *.zip SHA256SUMS
+            --notes-file "$notes" *.tar.gz *.zip SHA256SUMS

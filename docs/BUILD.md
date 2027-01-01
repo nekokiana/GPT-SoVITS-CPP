@@ -15,7 +15,7 @@ cmake --install build --prefix "$PWD/dist"
 
 CMake 从 [dependencies.cmake](../dependencies.cmake) 中固定的 URL 取头文件，核对 SHA-256。离线构建可预先将对应版本的头文件放入构建目录的 deps 子目录。安装后把 ORT 运行库和所需提供程序库放入 dist/lib，保留动态库名与符号链接。macOS 分发时需处理依赖的 install name 和签名。Windows 详见[单独说明](WINDOWS.md)。
 
-Linux 预览包来自 Ubuntu 26.10 x86-64，含 CPU 版 ONNX Runtime 1.32.0，使用系统 libcurl.so.4、zlib、glibc 2.38+ 与提供 GLIBCXX_3.4.32 的 libstdc++。较旧发行版建议自行编译。发布包不包含权重。
+Linux x86-64 发行包由 GitHub Actions 在 Ubuntu 24.04 上构建，包含 CPU 版 ONNX Runtime 1.32.0，使用系统 libcurl.so.4、zlib、glibc 和 libstdc++。较旧发行版建议自行编译。发布包不包含权重。
 
 ## 测试
 

@@ -45,7 +45,7 @@ let tts = try GSV(models: modelsURL)
 let audio = try await tts.synthesize(options: #"{"text":"你好。","useG2pw":false}"#, recordings: [referenceWAV])
 ```
 
-## dev 常驻接口
+## 常驻接口
 
 在后台线程创建一个对象并长期持有。以下示例复用参考音频，省去每次传递 WAV 的开销。参考音频用 3–10 秒的完整 WAV。每个模型别名登记一次，目录包含本地 GPT 和对应声学模型。语速、步数和采样参数均使用[同一组 JSON 字段](../README.md#推理参数)。
 

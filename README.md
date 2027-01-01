@@ -6,17 +6,17 @@
 
 Native GPT-SoVITS inference with a stable C entry point, local WAV input/output, a CSV-capable CLI and a loopback HTTP server. The three desktop programs share the same model directory. Use voices you have permission to synthesize.
 
-## dev 开发版
+## v1.0.0
 
-[常驻模式、专用模型与 Linux 优化](docs/LINUX.md) · [Windows 交接](WINDOWS_HANDOFF.md) · [GPU 复测](docs/WINDOWS_GPU.md) · [移动端宿主](docs/MOBILE.md)
+[常驻模式、专用模型与 Linux 优化](docs/LINUX.md) · [Windows 运行库与实测](docs/WINDOWS.md) · [发行说明](docs/releases/v1.0.0.md) · [移动端宿主](docs/MOBILE.md)
 
-桌面端使用共享库合成。运行 `bin/gsv-server --models models --model-dir voice=/data/voice`，在 [本机测试页](http://127.0.0.1:9880/) 选择模型、参考音频和参数。CLI、CSV、HTTP 和宿主都支持 `modelId` 与 `steps`。v5turbo 的融合图需用[转换器 dev 分支](https://github.com/nekokiana/GPT-SoVITS-ONNX-Exporter/tree/dev)单独生成。已发布的 v0.2.0 不含这些新增接口。
+桌面端使用共享库合成。运行 `bin/gsv-server --models models --model-dir voice=/data/voice`，在 [本机测试页](http://127.0.0.1:9880/) 选择模型、参考音频和参数。CLI、CSV、HTTP 和宿主都支持 `modelId` 与 `steps`。v5turbo 的融合图需用[转换器 dev 分支](https://github.com/nekokiana/GPT-SoVITS-ONNX-Exporter/tree/dev)单独生成。桌面包内含 CPU 版 ONNX Runtime。GPU 运行库和模型需单独安装。
 
 ## 既有发行版验证记录
 
 | 目标 | 进度 |
 | --- | --- |
-| Linux x86-64 | CPU 上实测两版模型，提供预编译开发预览包 |
+| Linux x86-64 | GitHub Actions 构建，提供 x86-64 桌面包和[本机 GPU 实测](docs/LINUX.md) |
 | Windows x64 | [Windows Server 2022](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53105644473) 已验证两版合成、DLL、CLI、CSV 和 HTTP，另见 [Windows 11 GPU 实测与依赖](docs/WINDOWS.md) |
 | macOS | [macOS 15 ARM64](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53104558492) 实测动态库、CSV 与 HTTP 合成 |
 | Android | [Android 14 x86_64 模拟器](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53105576070) 实测 Java/JNI 两版合成，ARM64 编译通过，未测真机 |
