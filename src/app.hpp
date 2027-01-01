@@ -70,6 +70,11 @@ struct Output {
         if (gsv_synthesize(e.ptr.get(), options.dump().c_str(), clips.data(), clips.size(), &data))
             throw runtime_error(gsv_error());
     }
+    Json metrics(const Engine &engine) const {
+        const auto *status = gsv_status(engine.ptr.get());
+        check(status != nullptr, gsv_error());
+        return Json::parse(status).at("last");
+    }
     Output(const Output &) = delete;
     Output &operator=(const Output &) = delete;
     ~Output() { gsv_release(&data); }

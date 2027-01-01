@@ -158,6 +158,10 @@ static int execute(const Args &args) {
             res.set_header("X-Reused", to_string(result.data.reused));
             res.set_header("X-Cache-Hits", to_string(result.data.hits));
             res.set_header("X-Cache-Evaluations", to_string(result.data.evaluations));
+            const auto metrics = result.metrics(engine);
+            res.set_header("X-Cache-Eligible", metrics.at("cacheEligible").dump());
+            if (!metrics.at("cacheMinDrift").is_null())
+                res.set_header("X-Cache-Min-Drift", metrics.at("cacheMinDrift").dump());
             res.set_content(static_cast<const char *>(result.data.wav.data), result.data.wav.size,
                             "audio/wav");
         } catch (const exception &ex) {

@@ -56,6 +56,12 @@ async function request(path,body){
  if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||(res.status===429?'引擎正在工作':'请求失败 '+res.status))
  return res
 }
+function cacheStatus(last){
+ if(!last)return '暂无数据'
+ if(!last.evaluations)return '未启用'
+ if(!last.cacheEligible)return '无可复用步骤'
+ return '命中 '+last.cacheHits+'/'+last.cacheEligible+' · 最低漂移 '+last.cacheMinDrift.toPrecision(4)+' · 阈值 '+last.cacheThreshold
+}
 let reading=false
 async function refresh(init=false){
  if(reading)return
@@ -69,6 +75,7 @@ async function refresh(init=false){
   $('cpu').textContent=(d.gpu&&d.cpu?d.cpu+' · ':'')+'ORT '+d.ort
   $('memory').textContent=d.rssMiB!=null?'进程 '+d.rssMiB+' MiB':'进程内存不可用'
   $('vram').textContent=d.gpuUsedMiB!=null?'GPU 0 显存 '+d.gpuUsedMiB+' / '+d.gpuTotalMiB+' MiB':'显存监测不可用'
+  $('cacheStatus').textContent='上次 DiT 缓存 · '+cacheStatus(l)
   $('latency').textContent=l?l.latencyMs.toFixed(0)+' ms · '+l.speed.toFixed(2)+'×':'—'
   $('rtf').textContent=l?'RTF '+l.rtf.toFixed(3)+(l.referenceHit?' · 参考命中':''):'—'
   if(init){

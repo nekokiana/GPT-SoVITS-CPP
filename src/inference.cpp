@@ -59,6 +59,29 @@ struct Random {
         return best;
     }
 };
+// Each decoded token adds one column to the 24-layer KV tensor. Giving the arena
+// a slightly larger output every step keeps many obsolete allocations alive.
+// Alternate two device buffers and expose only the exact contiguous shape to ORT.
+struct KeyValues {
+    Ort::Allocator allocator{nullptr};
+    Ort::Value buffer{nullptr};
+    int capacity = 0;
+    Ort::Value view(gsv_engine &e, int columns) {
+        Ort::MemoryInfo memory("Cuda", OrtDeviceAllocator, 0, OrtMemTypeDefault);
+        constexpr size_t stride = 24 * 2 * 16 * 32;
+        if (capacity < columns) {
+            capacity = (columns + 127) / 128 * 128;
+            buffer = Ort::Value{nullptr};
+            e.guardMemory(capacity * stride * sizeof(float));
+            allocator = Ort::Allocator(e.session("gpt"), memory);
+            const int64_t count = capacity * stride;
+            buffer = Ort::Value::CreateTensor<float>(allocator, &count, 1);
+        }
+        const int64_t dims[] = {24, 2, 16, columns, 32};
+        return Ort::Value::CreateTensor<float>(memory, buffer.GetTensorMutableData<float>(),
+                                               columns * stride, dims, 5);
+    }
+};
 I generate(gsv_engine &e, const Features &ref, const Features &target, const I &prompt,
            Random &rng) {
     I tokens, ids = ref.phones;
@@ -76,6 +99,8 @@ I generate(gsv_engine &e, const Features &ref, const Features &target, const I &
     b.insert(b.end(), target.bert.begin(), target.bert.end());
     b.resize(n * 1024);
     T bert(std::move(b), {n, 1024});
+    KeyValues cache[2];
+    const bool bindPresent = e.cudaBinding();
     T past(F(24 * 2 * 16 * 32), {24, 2, 16, 1, 32}), input = vec(ids), pos = vec(positions);
     set<int> seen(prompt.begin(), prompt.end());
     for (int step = 0; step < 1500; step++) {
@@ -89,9 +114,11 @@ I generate(gsv_engine &e, const Features &ref, const Features &target, const I &
         }
         T m(std::move(mask), {rows, cols});
         e.reclaim = step > 0 && step % 24 == 0;
+        Ort::Value present = bindPresent ? cache[step % 2].view(e, cols) : Ort::Value{nullptr};
         auto out = e.run(
             "gpt",
-            {{"ids", &input}, {"positions", &pos}, {"bert", &bert}, {"mask", &m}, {"past", &past}});
+            {{"ids", &input}, {"positions", &pos}, {"bert", &bert}, {"mask", &m}, {"past", &past}},
+            bindPresent ? &present : nullptr);
         e.reclaim = false;
         int t = rng.sample(out.at("logits").f(), seen, step, e.optsJson);
         if (t == 1024)
@@ -238,7 +265,10 @@ F diffuse(gsv_engine &e, F features, const F &prompt, Random &rng, double startP
     T feat = tensor(std::move(features), 512),
       m = tensor(join(prompt, F((n - ref) * 100), 100), 100);
     auto cond = e.run("condition", {{"features", &feat}, {"mel", &m}});
-    Branch positive(e, cond.at("positive")), negative(e, cond.at("negative"));
+    Branch positive(e, cond.at("positive"));
+    unique_ptr<Branch> negative;
+    if (cfg > 0)
+        negative = make_unique<Branch>(e, cond.at("negative"));
     T x = tensor(rng.noise(n * 100, .875), 100);
     for (int c = 0; c < 100; c++)
         fill_n(x.f().begin() + c * n, ref, 0);
@@ -248,7 +278,7 @@ F diffuse(gsv_engine &e, F features, const F &prompt, Random &rng, double startP
         auto v = positive.velocity(x, i);
         F neg;
         if (cfg > 0)
-            neg = negative.velocity(x, i);
+            neg = negative->velocity(x, i);
         e.reclaim = false;
         e.progress = unsigned(startProgress + weight * (i + 1) / steps);
         require(v.size() == x.f().size() && (!cfg || v.size() == neg.size()), "Bad velocity");

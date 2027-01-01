@@ -107,7 +107,8 @@ struct gsv_engine {
     J &dict(string key);
     bool cudaBinding() const;
     Ort::Session &session(const string &key, bool alternate = false);
-    Map run(const string &key, const map<string, const T *> &inputs);
+    Map run(const string &key, const map<string, const T *> &inputs,
+            const Ort::Value *present = nullptr);
     Features process(string text, string lang);
     F infer(vector<Voice> &, bool &);
 };

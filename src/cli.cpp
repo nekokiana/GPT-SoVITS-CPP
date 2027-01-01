@@ -72,13 +72,11 @@ static void synth(Engine &e, Json o, fs::path base, bool overwrite) {
     file.write(static_cast<const char *>(result.data.wav.data), result.data.wav.size);
     file.close();
     check(bool(file), "Cannot write " + dest.u8string());
-    cout << Json{{"file", dest.u8string()},
-                 {"sampleRate", result.data.rate},
-                 {"seed", result.data.seed},
-                 {"reused", bool(result.data.reused)},
-                 {"cacheHits", result.data.hits}}
-                .dump()
-         << endl;
+    auto metrics = result.metrics(e);
+    metrics["file"] = dest.u8string();
+    metrics["sampleRate"] = result.data.rate;
+    metrics["reused"] = bool(result.data.reused);
+    cout << metrics.dump() << endl;
 }
 static int execute(const Args &args) {
     Args directories;

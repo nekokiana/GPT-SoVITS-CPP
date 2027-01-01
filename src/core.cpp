@@ -142,7 +142,8 @@ string gsv_engine::unpack(string key) {
     require(rc == Z_STREAM_END, "Bad dictionary");
     return out;
 }
-Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
+Map gsv_engine::run(const string &key, const map<string, const T *> &inputs,
+                    const Ort::Value *present) {
     checkpoint();
     ++calls;
     if (calls.load() % 128 == 0 && !reclaim && key == "gpt")
@@ -151,8 +152,10 @@ Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
         return replay(key, *inputs.at("x"), *inputs.at("step"));
     auto *s = &session(key);
     const bool web = optsJson.at("backend") == "webgpu" || optsJson.at("backend") == "vulkan";
-    const bool bind = (cudaBinding() || web) && (key == "gpt" || key.rfind("dit-", 0) == 0 ||
-                                                 key == "cache-sub" || key == "cache-diff");
+    const bool bind =
+        (cudaBinding() || web) &&
+        (key == "gpt" || key.rfind("dit-", 0) == 0 || key == "cache-sub" || key == "cache-diff" ||
+         (key == "condition" && (web || optsJson.at("profile") != "standard")));
     Ort::IoBinding binding(nullptr);
     if (bind)
         binding = Ort::IoBinding(*s);
@@ -194,7 +197,10 @@ Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
         for (const char *output : outputs) {
             const bool host =
                 key == "dit-head" || !strcmp(output, "logits") || !strcmp(output, "drift");
-            binding.BindOutput(output, host ? mem : gpu);
+            if (present && !strcmp(output, "present"))
+                binding.BindOutput(output, *present);
+            else
+                binding.BindOutput(output, host ? mem : gpu);
         }
         Ort::RunOptions run;
         if (reclaim && !web)

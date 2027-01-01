@@ -26,6 +26,7 @@ parser.add_argument('--profile', default='standard')
 parser.add_argument('--steps', type=int, default=4)
 parser.add_argument('--graph', action='store_true')
 parser.add_argument('--version', default='v5turbo')
+parser.add_argument('--check-dit', action='store_true', help='exercise the 16-step cache gates on v5turbo')
 parser.add_argument('--recovery', action='store_true')
 parser.add_argument('--runs', type=int, default=2)
 args = parser.parse_args()
@@ -109,6 +110,19 @@ try:
     for _ in range(args.runs-1):
         warm = run()
         assert warm['last']['referenceHit'] and warm['created'] == first['created']
+    if args.check_dit:
+        assert args.version == 'v5turbo'
+        # A zero threshold cannot hit. The first eight steps establish the baseline.
+        job = dict(steps=16, ditCache='auto', ditThreshold=0)
+        miss = run(**job)['last']
+        assert miss['cacheHits'] == 0 and miss['cacheEligible'] * 2 == miss['evaluations'] > 0
+        assert miss['cacheMinDrift'] >= 0 and miss['cacheThreshold'] == 0
+        hit = run(**(job | dict(ditThreshold=1e6)))['last']
+        assert hit['cacheHits'] == hit['cacheEligible'] == miss['cacheEligible']
+        for options in [dict(ditWarmup=16), dict(ditCache='off'), dict(steps=8)]:
+            idle = run(**(job | options))['last']
+            assert idle['cacheHits'] == idle['cacheEligible'] == 0 and idle['cacheMinDrift'] is None
+        first = status()
     assert lib.gsv_load(engine, b'{"version":"invalid"}') and status()['sessions'] == first['sessions']
     assert not lib.gsv_load(engine, b'{"version":"v2ProPlus"}')
     assert status()['model']['modelId'] == 'default'
