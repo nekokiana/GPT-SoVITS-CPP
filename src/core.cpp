@@ -317,13 +317,31 @@ int gsv_set_reference(gsv_engine *e, const gsv_bytes *clips, size_t n) {
         e->reference = {};
     });
 }
+// Missing provider libraries or an exhausted GPU can surface as late as
+// the first Run. Manual backend requests always surface the original error.
+static bool retryCpu(gsv_engine *e, const exception &error) {
+    if (e->cancelled || !e->requested.is_object() || !e->active.is_object() ||
+        e->requested.at("backend") != "auto" || e->active.at("backend") != "tensorrt")
+        return false;
+    if (!dynamic_cast<const Ort::Exception *>(&error) &&
+        string(error.what()) != "Insufficient GPU memory")
+        return false;
+    fprintf(stderr, "[gsv] Automatic TensorRT failed, retrying on CPU: %s\n", error.what());
+    return true;
+}
 int gsv_load(gsv_engine *e, const char *json) {
     return checked(e, [&](bool &touched) {
         require(json, "Missing model options");
         auto settings = options(json, 0);
         require(e->registry.count(settings.at("modelId").get<string>()), "Unknown modelId");
         touched = true;
-        e->select(settings, true);
+        try {
+            e->select(settings, true);
+        } catch (const exception &error) {
+            if (!retryCpu(e, error))
+                throw;
+            e->select(settings, true, true);
+        }
         e->loadedDefaults = J::parse(json);
         e->loadedDefaults.erase("cudaGraph");
     });
@@ -377,16 +395,28 @@ int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size
         require(e->registry.count(settings.at("modelId").get<string>()), "Unknown modelId");
         auto voices = n ? decode(clips, n) : e->preset;
         touched = true;
-        e->select(settings, false);
-        e->optsJson = std::move(settings);
-        auto &o = e->optsJson;
-        e->guardMemory();
-        e->progress = 4;
-        e->publish("running");
         bool reused = false;
-        e->hits = e->total = e->eligible = 0;
-        e->minDrift = 0;
-        F audio = e->infer(voices, reused);
+        auto run = [&](bool fallback) {
+            e->select(settings, false, fallback);
+            e->optsJson = settings;
+            e->optsJson.update(e->active);
+            e->guardMemory();
+            e->progress = 4;
+            e->publish("running");
+            e->hits = e->total = e->eligible = 0;
+            e->minDrift = 0;
+            return e->infer(voices, reused);
+        };
+        F audio;
+        try {
+            audio = run(false);
+        } catch (const exception &error) {
+            if (!retryCpu(e, error))
+                throw;
+            voices = n ? decode(clips, n) : e->preset;
+            audio = run(true);
+        }
+        auto &o = e->optsJson;
         e->checkpoint();
         uint32_t rate = o["version"] == "v2ProPlus" ? 32000 : 48000;
         auto data = wave(audio, rate);
@@ -395,6 +425,8 @@ int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size
         double seconds = chrono::duration<double>(Clock::now() - start).count();
         double length = double(audio.size()) / rate;
         e->metrics = {{"latencyMs", seconds * 1000},
+                      {"backend", o["backend"]},
+                      {"profile", o["profile"]},
                       {"audioSeconds", length},
                       {"rtf", seconds / length},
                       {"speed", length / seconds},

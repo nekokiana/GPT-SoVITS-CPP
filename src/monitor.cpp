@@ -1,3 +1,4 @@
+#include "auto_backend.hpp"
 #include "internal.hpp"
 #include <cstdlib>
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -137,6 +138,23 @@ J resources() {
             min<uint64_t>(j.value("freeMiB", UINT64_MAX), (cap > used ? cap - used : 0) / MiB);
 #endif
     return j;
+}
+bool autoTensorRT() {
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN64)
+    const char *visible = getenv("CUDA_VISIBLE_DEVICES");
+    if (visible && string(visible) != "0")
+        return false; // NVML index zero may no longer match CUDA device zero.
+    auto info = resources();
+    if (!gsv::supportsAutoTensorRT(info.value("gpu", string()), info.value("gpuFreeMiB", 0ULL),
+                                   limit("GSV_VRAM_RESERVE_MIB", 384)))
+        return false;
+    auto providers = Ort::GetAvailableProviders();
+    return find(providers.begin(), providers.end(), "TensorrtExecutionProvider") !=
+               providers.end() &&
+           find(providers.begin(), providers.end(), "CUDAExecutionProvider") != providers.end();
+#else
+    return false;
+#endif
 }
 void gsv_engine::guardMemory(uint64_t bytes) const {
     auto r = resources();

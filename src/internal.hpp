@@ -55,6 +55,7 @@ struct History {
     vector<I> phones, codes;
 };
 J resources();
+bool autoTensorRT();
 struct Reference {
     vector<Voice> clips;
     string key;
@@ -80,7 +81,7 @@ struct gsv_engine {
     J optsJson;
     History history;
     Reference reference;
-    J active, metrics;
+    J requested, active, metrics;
     mutex snapshotLock;
     J snapshot;
     atomic<bool> cancelled{false};
@@ -89,7 +90,7 @@ struct gsv_engine {
     size_t sessionCreates = 0;
     void guardMemory(uint64_t bytes = 0) const;
     void reset() noexcept;
-    void select(const J &settings, bool eager);
+    void select(const J &settings, bool eager, bool fallback = false);
     void publish(const char *state);
     void checkpoint() const;
     int groupEnd(int start, int stop) const;

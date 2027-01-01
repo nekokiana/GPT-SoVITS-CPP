@@ -34,7 +34,15 @@ Words mandarin(gsv_engine &e, const Words &seq, const J &vocab) {
     auto &lex = e.dict("zh");
     auto &poly = lex.at("poly");
     auto &labels = lex.at("labels");
+    // The shared exporter excludes these characters from G2PW. JS gets
+    // their default readings from pinyin-pro. Keep dictionary overrides first.
+    static const map<string, string> fallback = {
+        {"一", "yi1"},  {"不", "bu4"},  {"和", "he2"},   {"咋", "za3"},   {"嗲", "dia3"},
+        {"剖", "pou1"}, {"差", "cha4"}, {"攢", "zan3"},  {"倒", "dao3"},  {"難", "nan2"},
+        {"奔", "ben1"}, {"勁", "jin4"}, {"拗", "ao4"},   {"肖", "xiao4"}, {"瘙", "sao4"},
+        {"誒", "ei1"},  {"泊", "bo2"},  {"听", "ting1"}, {"噢", "o1"}};
     Words readings(seq.size()), traditional;
+    map<pair<size_t, size_t>, vector<size_t>> requests;
     for (auto &c : seq)
         traditional.push_back(lex.at("traditional").value(c, c));
     for (size_t i = 0; i < seq.size(); i++) {
@@ -57,6 +65,8 @@ Words mandarin(gsv_engine &e, const Words &seq, const J &vocab) {
             continue;
         if (!poly.contains(c)) {
             readings[i] = lex.at("mono").value(c, "");
+            if (readings[i].empty() && fallback.count(c))
+                readings[i] = fallback.at(c);
             continue;
         }
         auto &choices = poly.at(c);
@@ -69,13 +79,38 @@ Words mandarin(gsv_engine &e, const Words &seq, const J &vocab) {
                 right++;
             if (right < seq.size())
                 right++;
-            I ids = tokens(Words(traditional.begin() + left, traditional.begin() + right), vocab);
-            int64_t n = ids.size(), l = labels.size();
-            T input(L(ids.begin(), ids.end()), {1, n}), type(L(n), {1, n}),
-                attention(L(n, 1), {1, n}), mask(F(l), {1, l}),
-                ch(L{choices.at(0).get<int>()}, {1}), pos(L{int64_t(i - left + 1)}, {1});
-            for (size_t k = 1; k < choices.size(); k++)
-                mask.f().at(choices.at(k).get<int>()) = 1;
+            requests[{left, right}].push_back(i);
+        } else {
+            readings[i] = labels.at(id);
+        }
+    }
+    // Use the dynamic batch dimension of G2PW for characters in the same
+    // punctuation-bounded context. Bound tokens per batch for long inputs.
+    for (const auto &[range, positions] : requests) {
+        const auto left = range.first;
+        const auto ids =
+            tokens(Words(traditional.begin() + left, traditional.begin() + range.second), vocab);
+        const int64_t n = ids.size(), l = labels.size();
+        const size_t limit = max<size_t>(1, min<size_t>(8, 512 / n));
+        for (size_t start = 0; start < positions.size(); start += limit) {
+            const int64_t count = min(limit, positions.size() - start);
+            L rows(count * n), charIds(count), offsets(count);
+            F allowed(count * l);
+            for (int64_t row = 0; row < count; row++) {
+                size_t i = positions.at(start + row);
+                auto &choices = poly.at(traditional[i]);
+                copy(ids.begin(), ids.end(), rows.begin() + row * n);
+                charIds[row] = choices.at(0).get<int>();
+                offsets[row] = i - left + 1;
+                for (size_t k = 1; k < choices.size(); k++) {
+                    int v = choices.at(k);
+                    require(v >= 0 && v < l, "Invalid pronunciation label");
+                    allowed[row * l + v] = 1;
+                }
+            }
+            T input(std::move(rows), {count, n}), type(L(count * n), {count, n}),
+                attention(L(count * n, 1), {count, n}), mask(std::move(allowed), {count, l}),
+                ch(std::move(charIds), {count}), pos(std::move(offsets), {count});
             auto prob = e.run("g2pw", {{"input_ids", &input},
                                        {"token_type_ids", &type},
                                        {"attention_mask", &attention},
@@ -84,13 +119,19 @@ Words mandarin(gsv_engine &e, const Words &seq, const J &vocab) {
                                        {"position_ids", &pos}})
                             .at("probs")
                             .f();
-            for (size_t k = 2; k < choices.size(); k++) {
-                int v = choices.at(k);
-                if (prob.at(v) > prob.at(id))
-                    id = v;
+            require(prob.size() == size_t(count * l), "Bad G2PW batch shape");
+            for (int64_t row = 0; row < count; row++) {
+                size_t i = positions.at(start + row);
+                auto &choices = poly.at(traditional[i]);
+                int id = choices.at(1);
+                for (size_t k = 2; k < choices.size(); k++) {
+                    int v = choices.at(k);
+                    if (prob.at(row * l + v) > prob.at(row * l + id))
+                        id = v;
+                }
+                readings[i] = labels.at(id);
             }
         }
-        readings[i] = labels.at(id);
     }
     return readings;
 }
@@ -310,7 +351,8 @@ Features gsv_engine::process(string text, string lang) {
                             tone = '2';
                         if (seq[i] == "不" && next == '4')
                             tone = '2';
-                        if (seq[i] == "一" && next >= '1' && next <= '4')
+                        if (seq[i] == "一" && !(i && seq[i - 1] == "第") && next >= '1' &&
+                            next <= '4')
                             tone = next == '4' ? '2' : '4';
                     }
                     if (seq[i] == "的" || seq[i] == "了" || seq[i] == "吗")

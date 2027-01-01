@@ -11,7 +11,7 @@ void gsv_engine::reset() noexcept {
     string().swap(japanese);
     reference = {};
     history = {};
-    active = nullptr;
+    requested = active = nullptr;
     metrics = nullptr;
     optsJson = nullptr;
     progress = 0;
@@ -25,6 +25,7 @@ void gsv_engine::checkpoint() const {
 void gsv_engine::publish(const char *state) {
     J s = {{"state", state},
            {"model", active},
+           {"requested", requested},
            {"sessions", sessions.size()},
            {"created", sessionCreates},
            {"last", metrics}};
@@ -52,13 +53,29 @@ static string digest(const fs::path &file) {
     hash.finish();
     return picosha2::get_hash_hex_string(hash);
 }
-void gsv_engine::select(const J &settings, bool eager) {
-    J model;
+void gsv_engine::select(const J &settings, bool eager, bool fallback) {
+    J intent;
     for (auto name : {"modelId", "version", "backend", "profile", "lowMemory"})
-        model[name] = settings.at(name);
-    if (model != active) {
+        intent[name] = settings.at(name);
+    // Decide once per load. The resident model's own allocations must not
+    // cause a switch to CPU on its next request.
+    if (intent != requested || fallback) {
+        auto saved = fallback ? loadedDefaults : J(nullptr);
         reset();
-        root = registry.at(model.at("modelId").get<string>());
+        loadedDefaults = std::move(saved);
+        root = registry.at(intent.at("modelId").get<string>());
+        requested = intent;
+        J model = intent;
+        if (intent["backend"] == "auto") {
+            model["backend"] = "cpu";
+            if (!fallback && intent["version"] == "v5turbo" && autoTensorRT()) {
+                const string profile = intent["profile"] == "fp16" ? "fp16" : "fp32";
+                if (fs::is_regular_file(root / "v5turbo" / ("native-" + profile + ".json"))) {
+                    model["backend"] = "tensorrt";
+                    model["profile"] = profile;
+                }
+            }
+        }
         active = model;
         optsJson = model;
         publish("loading");
@@ -92,6 +109,7 @@ void gsv_engine::select(const J &settings, bool eager) {
         }
     }
     if (eager) {
+        const auto &model = active;
         publish("loading");
         if (model["lowMemory"].get<bool>()) {
             session("gpt");

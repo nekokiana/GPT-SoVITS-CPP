@@ -89,7 +89,7 @@ select.compact{width:auto;max-width:49%}
 <label>专用模型<select id="modelId"><option value="default">default</option></select></label>
 <div class="two">
 <label>模型版本<select id="version"><option>v2ProPlus</option><option>v5turbo</option></select></label>
-<label>执行后端<select id="backend"><option value="auto">自动 · CPU</option><option value="cpu">CPU</option><option value="cuda">CUDA</option><option value="tensorrt">TensorRT</option><option value="vulkan">Vulkan</option><option value="webgpu">WebGPU</option><option value="coreml">CoreML</option><option value="xnnpack">XNNPACK</option></select></label>
+<label>执行后端<select id="backend"><option value="auto">自动 · TensorRT / CPU</option><option value="cpu">CPU</option><option value="cuda">CUDA</option><option value="tensorrt">TensorRT</option><option value="vulkan">Vulkan</option><option value="webgpu">WebGPU</option><option value="coreml">CoreML</option><option value="xnnpack">XNNPACK</option></select></label>
 </div>
 <label>扩散计算图<select id="profile"><option value="standard">标准</option><option value="fp32">融合 · FP32</option><option value="fp16">融合 · 混合 FP16</option></select></label>
 <div class="row"><label class="check"><input type="checkbox" id="lowMemory">低内存模式</label></div>

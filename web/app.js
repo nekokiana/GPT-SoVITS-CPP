@@ -78,7 +78,7 @@ async function refresh(init=false){
   $('rtf').textContent=l?'RTF '+l.rtf.toFixed(3)+(l.referenceHit?' · 参考命中':''):'—'
   if(init){
    $('modelId').replaceChildren(...s.models.map(id=>new Option(id,id)))
-   if(m)fill(m)
+   if(m)fill(s.requested||m)
   }
   if(busy&&s.state==='running'){
    $('progress').value=Math.max($('progress').value,s.progress/100)
