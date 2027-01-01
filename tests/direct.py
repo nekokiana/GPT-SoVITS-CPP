@@ -37,7 +37,8 @@ def synth(**options):
         with wave.open(io.BytesIO(wav)) as f:
             assert f.getframerate() == result.rate and f.getnframes() > 1000
             assert any(f.readframes(f.getnframes()))
-            print(options, result.rate, f.getnframes(), result.reused,result.hits,result.evaluations,flush=True)
+            print(options.get("version", "v2ProPlus"), options.get("targetLang", "all_zh"),
+                  result.rate, f.getnframes(), result.reused, result.hits, result.evaluations, flush=True)
         return len(wav),result.reused
     finally:
         lib.gsv_release(c.byref(result))
