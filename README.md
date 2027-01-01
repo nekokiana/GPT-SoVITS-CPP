@@ -6,7 +6,13 @@
 
 Native GPT-SoVITS inference with a stable C entry point, local WAV input/output, a CSV-capable CLI and a loopback HTTP server. The three desktop programs share the same model directory. Use voices you have permission to synthesize.
 
-## 当前状态
+## dev 开发版
+
+[常驻模式、专用模型与 Linux 优化](docs/LINUX.md) · [Windows 交接](WINDOWS_HANDOFF.md) · [移动端宿主](docs/MOBILE.md)
+
+桌面端使用共享库合成。运行 `bin/gsv-server --models models --model-dir voice=/data/voice`，在 [本机测试页](http://127.0.0.1:9880/) 选择模型、参考音频和参数。CLI、CSV、HTTP 和宿主都支持 `modelId` 与 `steps`。v5turbo 的融合图需用[转换器 dev 分支](https://github.com/nekokiana/GPT-SoVITS-ONNX-Exporter/tree/dev)单独生成。已发布的 v0.2.0 不含这些新增接口。
+
+## 既有发行版验证记录
 
 | 目标 | 进度 |
 | --- | --- |
@@ -20,7 +26,7 @@ Native GPT-SoVITS inference with a stable C entry point, local WAV input/output,
 
 ## 开始使用
 
-解压 Linux 包后在解压目录运行。自行编译的用户可从安装目录运行相同命令。Windows 在程序名后加 `.exe`。使用有权使用的 3–10 秒清晰单人 WAV，每段最多 50 MiB。支持 PCM 16/24/32 位及浮点 32 位，8–192 kHz、1–8 声道。输出为单声道 16 位 WAV。
+解压 Linux 包后在解压目录运行。自行编译的用户可从安装目录运行相同命令。Windows 在程序名后加 `.exe`。使用有权使用的 3–10 秒清晰单人 WAV，每段最多 50 MiB，所有参考音频合计最多 64 MiB。支持 PCM 16/24/32 位及浮点 32 位，8–192 kHz、1–8 声道。输出为单声道 16 位 WAV。
 
 ```sh
 ./bin/gsv-download --models models --version v2ProPlus
@@ -40,7 +46,7 @@ v5turbo 需要录音原话。扩散步数较少时可能出现电音，可尝试
 ./bin/gsv-download --models models --verify
 ```
 
-`--verify` 只按本地清单校验，不联网。只安装一版时请同时指定 `--version`。合成时检查清单和文件大小，更新模型后应重建引擎。请使用可信的模型文件和清单。
+`--verify` 只按本地清单校验，不联网。只安装一版时请同时指定 `--version`。合成时检查清单和文件大小，更新模型前应卸载或销毁相关引擎。请使用可信的模型文件和清单。
 
 ## 批量合成
 
@@ -68,7 +74,7 @@ curl --fail-with-body http://127.0.0.1:9880/synthesize \
   -o output.wav
 ```
 
-成功时返回 `audio/wav` 和 `X-Seed`、`X-Sample-Rate`、`X-Reused`、`X-Cache-Hits`。无效参数返回 400。为限制浏览器跨站调用，含 Origin 或缺少指定客户端头的合成请求返回 403。引擎忙时返回 429。客户端头不提供身份验证。服务面向单用户本地进程，所有请求共享上次语义，不应直接暴露到公网。
+成功时返回 `audio/wav` 和 `X-Seed`、`X-Sample-Rate`、`X-Reused`、`X-Cache-Hits`。无效参数返回 400。为限制浏览器跨站调用，Host 必须对应当前监听端口的 127.0.0.1 或 localhost。合成请求缺少指定客户端头或携带不同源的 Origin 时返回 403。引擎忙时返回 429。客户端头不提供身份验证。服务面向单用户本地进程，所有请求共享上次语义，不应直接暴露到公网。
 
 ## 推理参数
 
@@ -78,7 +84,11 @@ CLI 用 `--参数名 值`，JSON、HTTP、CSV 使用同名字段，区分大小�
 | --- | --- | --- |
 | text / prompt | 空 | 合成文本必填，参考文本与录音对应。每项上限 16 KiB |
 | version | v2ProPlus | v2ProPlus、v5turbo |
-| backend | auto | auto 和 cpu 使用 CPU。[cuda、webgpu 和 vulkan](docs/BUILD.md#gpu) 在 Linux 实测。coreml 和 xnnpack 需另配执行提供程序，尚未实测 |
+| modelId | default | 已登记的本地 ONNX 模型目录别名 |
+| profile | standard | 标准图，或 v5turbo 专用 fp32、fp16 融合图 |
+| cudaGraph | false | Linux TensorRT 融合 DiT 回放，建议固定形状下实测 |
+| lowMemory | false | 开启后按阶段释放会话 |
+| backend | auto | auto 和 cpu 使用 CPU。tensorrt 需要 v5turbo 融合图。[cuda、webgpu 和 vulkan](docs/BUILD.md#gpu) 在 Linux 实测。coreml 和 xnnpack 需另配执行提供程序，尚未实测 |
 | promptLang / targetLang | all_zh | all_zh、en、all_ja、all_ko、all_yue、zh、ja、ko、yue、auto、auto_yue |
 | refFree | false | v2ProPlus 可跳过参考文本，留空时自动跳过 |
 | speed / pause | 1 / 0.3 | 语速 0.6–1.65，段后静音 0.01–1 秒 |

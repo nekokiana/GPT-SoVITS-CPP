@@ -44,3 +44,30 @@ cmake --build build-ios --config Release --target gsv
 let tts = try GSV(models: modelsURL)
 let audio = try await tts.synthesize(options: #"{"text":"你好。","useG2pw":false}"#, recordings: [referenceWAV])
 ```
+
+## dev 常驻接口
+
+在后台线程创建一个对象并长期持有。以下示例复用参考音频，省去每次传递 WAV 的开销。参考音频用 3–10 秒的完整 WAV。每个模型别名登记一次，目录包含本地 GPT 和对应声学模型。语速、步数和采样参数均使用[同一组 JSON 字段](../README.md#推理参数)。
+
+```java
+try (Gsv tts = new Gsv(modelsDir.getAbsolutePath())) {
+    tts.registerModel("voice", voiceDir.getAbsolutePath());
+    tts.setReference(referenceWav);
+    tts.load("{\"modelId\":\"voice\",\"version\":\"v5turbo\",\"prompt\":\"这里填录音原话。\"}");
+    byte[] wav = tts.synthesize("{\"text\":\"你好。\",\"steps\":16}");
+    String state = tts.status();
+    tts.unload();
+}
+```
+
+```swift
+let engine = try GSV(models: modelsURL)
+try await engine.registerModel(id: "voice", models: voiceURL)
+try await engine.setReference([referenceWAV])
+try await engine.load(options: #"{"modelId":"voice","version":"v5turbo","prompt":"这里填录音原话。"}"#)
+let wav = try await engine.synthesize(options: #"{"text":"你好。","steps":16}"#)
+let state = try await engine.status()
+try await engine.unload()
+```
+
+Java 对象用同步方法保护生命周期，Swift 使用 actor。收到系统内存压力通知后，可在当前调用结束时主动卸载。卸载和执行错误会清除预设录音。内存紧张时可在加载参数加入 `"lowMemory":true` 逐阶段回收会话。移动端不依赖 CUDA 或 TensorRT。请配套使用同一提交的桥接代码和原生库。
