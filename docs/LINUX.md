@@ -94,12 +94,12 @@ bin/gsv-cli --models models --version v5turbo --backend tensorrt --profile fp16 
 
 - `standard` 使用公开下载的原图。v5turbo 的 `fp32` 和 `fp16` 需要共享转换器生成的 native 文件。加载时检查来源清单和融合图 SHA-256。22 层 DiT 合为四组，合并 QKV 投影。混合精度将主要线性层改为 FP16，保留 FP32 图接口。TensorRT 还可自行选择内部精度。
 - TensorRT 用于融合 DiT，其他图按需由 CUDA 和 CPU 执行。语言前端留在 CPU 上，标准 v5turbo 在小显存设备上也用 CPU 执行声码器。KV 缓存、DiT 中间值和部分残差在 GPU 传递。标准图在扩散末步、GPT 在生成期间定期回收空闲显存块。
-- Linux 的 `cudaGraph` 使用 TensorRT 的回放选项及固定地址的输入、时间步和输出。每组仅保留最近一种形状，长度变化会重建相关会话。首次构建或变长文本可能慢于普通 CUDA。只在本机测量后决定是否启用。缓存按图哈希分目录，首次编译可能需要几十秒。
+- Linux 和 Windows x64 的 `cudaGraph` 使用 TensorRT 的回放选项及固定地址的输入、时间步和输出。每组仅保留最近一种形状，长度变化会重建相关会话。首次构建或变长文本可能慢于普通 CUDA。只在本机测量后决定是否启用。缓存按图哈希分目录，首次编译可能需要几十秒。
 - `lowMemory=true` 时按阶段释放会话，预加载仅初始化 GPT。推理会变慢。更长的音频建议手动分行。桌面 CLI 和 HTTP 默认启用常驻。
 
 ## 内存与恢复
 
-Linux 用 /proc 和 cgroup v2 检查可用内存。Windows 使用系统可用物理内存和进程工作集。NVML 提供 GPU 0 的整卡占用，包含其他应用。进程内存为 RSS。缺少监测接口时显示不可用。设置 CUDA_VISIBLE_DEVICES 时不使用 NVML 0 号卡进行拦截。
+Linux 用 /proc 和 cgroup v2 检查可用内存。Windows 使用系统可用物理内存和进程工作集。NVML 提供 GPU 0 的整卡占用，包含其他应用。v2 接口将驱动预留量单列为 gpuReservedMiB，旧接口回退时可能包含在已用值中。进程内存为 RSS。缺少监测接口时显示不可用。设置 CUDA_VISIBLE_DEVICES 时不使用 NVML 0 号卡进行拦截。
 
 | 环境变量 | 默认 MiB | 作用 |
 | --- | ---: | --- |

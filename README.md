@@ -8,7 +8,7 @@ Native GPT-SoVITS inference with a stable C entry point, local WAV input/output,
 
 ## dev 开发版
 
-[常驻模式、专用模型与 Linux 优化](docs/LINUX.md) · [Windows 交接](WINDOWS_HANDOFF.md) · [移动端宿主](docs/MOBILE.md)
+[常驻模式、专用模型与 Linux 优化](docs/LINUX.md) · [Windows 交接](WINDOWS_HANDOFF.md) · [GPU 复测](docs/WINDOWS_GPU.md) · [移动端宿主](docs/MOBILE.md)
 
 桌面端使用共享库合成。运行 `bin/gsv-server --models models --model-dir voice=/data/voice`，在 [本机测试页](http://127.0.0.1:9880/) 选择模型、参考音频和参数。CLI、CSV、HTTP 和宿主都支持 `modelId` 与 `steps`。v5turbo 的融合图需用[转换器 dev 分支](https://github.com/nekokiana/GPT-SoVITS-ONNX-Exporter/tree/dev)单独生成。已发布的 v0.2.0 不含这些新增接口。
 
@@ -86,7 +86,7 @@ CLI 用 `--参数名 值`，JSON、HTTP、CSV 使用同名字段，区分大小�
 | version | v2ProPlus | v2ProPlus、v5turbo |
 | modelId | default | 已登记的本地 ONNX 模型目录别名 |
 | profile | standard | 标准图，或 v5turbo 专用 fp32、fp16 融合图 |
-| cudaGraph | false | Linux TensorRT 融合 DiT 回放，建议固定形状下实测 |
+| cudaGraph | false | TensorRT 融合 DiT 回放，Linux 已实测，Windows x64 待真机验证 |
 | lowMemory | false | 开启后按阶段释放会话 |
 | backend | auto | auto 和 cpu 使用 CPU。tensorrt 需要 v5turbo 融合图。[cuda、webgpu 和 vulkan](docs/BUILD.md#gpu) 在 Linux 实测。coreml 和 xnnpack 需另配执行提供程序，尚未实测 |
 | promptLang / targetLang | all_zh | all_zh、en、all_ja、all_ko、all_yue、zh、ja、ko、yue、auto、auto_yue |
