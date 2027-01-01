@@ -273,6 +273,23 @@ jobs:
           python tests/direct.py dist/bin/gsv.dll models ref.wav "$env:PROMPT"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/residency.py dist/bin/gsv.dll models ref.wav "$env:PROMPT" --version v2ProPlus --recovery
+      - name: Benchmark resident Windows CPU inference with the public test voice
+        if: github.event_name == 'workflow_dispatch' && inputs.speech
+        shell: pwsh
+        run: |
+          $case = @{reference='ref.wav'; prompt=$env:PROMPT; promptLang='en'; text='你好，今天天气很好。'; seed=5213}
+          ConvertTo-Json -InputObject @($case) | Set-Content -Encoding utf8 public-case.json
+          python tests/benchmark_resident.py dist/bin/gsv.dll models public-case.json cpu-benchmark --backend cpu --profile standard --steps 16 --runs 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.speech
+        with:
+          name: windows-cpu-benchmark
+          path: |
+            cpu-benchmark/run.json
+            cpu-benchmark/requests.csv
+          if-no-files-found: error
+          retention-days: 14
       - name: Include runtime notices in Windows build
         run: |
           New-Item -ItemType Directory -Force dist/share/onnxruntime
