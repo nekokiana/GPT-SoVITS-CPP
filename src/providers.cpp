@@ -77,8 +77,8 @@ bool gsv_engine::cudaBinding() const {
            optsJson.at("backend") == "tensorrt";
 }
 
-Ort::Session &gsv_engine::session(const string &key) {
-    auto &s = sessions[key];
+Ort::Session &gsv_engine::session(const string &key, bool alternate) {
+    auto &s = sessions[alternate ? key + ":tail" : key];
     if (!s) {
         checkpoint();
         guardMemory(fs::file_size(paths.at(key)));

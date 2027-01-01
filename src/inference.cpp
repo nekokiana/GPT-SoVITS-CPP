@@ -193,23 +193,37 @@ struct Branch {
             return a;
         };
         T mid;
-        if (front) {
+        const int warmup = o["ditWarmup"];
+        const bool last = i + 1 == o["steps"].get<int>();
+        if (front)
+            ++e.total; // Preserve the ABI counter for all cache-enabled steps.
+        // Only the last warmup sample can be the baseline for a later hit.
+        if (front && i + 1 >= warmup && !(last && i < warmup)) {
             T first = blocks(trunk, 0, front);
             auto diff = e.run(
                 "cache-diff",
                 {{"front", &first}, {"trunk", &trunk}, {"previous", &prev}, {"indices", &indices}});
-            e.total++;
             auto sub = [&](T &right) {
                 return e.run("cache-sub", {{"left", &first}, {"right", &right}}).at("out");
             };
-            if (!residual.shape.empty() && i >= o["ditWarmup"].get<int>() &&
-                diff.at("drift").f().at(0) < o["ditThreshold"].get<double>()) {
-                e.hits++;
+            bool hit = false;
+            if (!residual.shape.empty() && i >= warmup) {
+                const float drift = diff.at("drift").f().at(0);
+                require(isfinite(drift), "Non-finite DiT cache drift");
+                if (!e.eligible || drift < e.minDrift)
+                    e.minDrift = drift;
+                ++e.eligible;
+                hit = drift < o["ditThreshold"].get<double>();
+            }
+            if (hit) {
+                ++e.hits;
                 mid = sub(residual);
             } else {
                 mid = blocks(first, front, 22);
-                residual = sub(mid);
-                prev = std::move(diff.at("signal"));
+                if (!last) {
+                    residual = sub(mid);
+                    prev = std::move(diff.at("signal"));
+                }
             }
         } else
             mid = blocks(std::move(trunk), 0, 22);

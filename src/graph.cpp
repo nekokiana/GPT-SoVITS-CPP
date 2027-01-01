@@ -6,7 +6,7 @@
 #endif
 
 // TRT replay requires fixed addresses including the scalar timestep. A capture
-// belongs to its session. Keep only the most recent shape for each fused group.
+// belongs to its session. A full acoustic block and a shorter tail recur on long requests.
 struct Capture {
     L shape;
     Ort::Allocator allocator;
@@ -67,12 +67,25 @@ Map gsv_engine::replay(const string &key, const T &x, const T &step) {
     require(x.device && x.shape.size() == 3 && x.shape[0] == 1 && x.shape[2] == 1024 &&
                 x.shape[1] > 0 && x.shape[1] <= 1000,
             "Invalid CUDA Graph input");
-    auto &capture = captures[key];
+    // The two slots own independent sessions and bindings. Keep the full block
+    // stable when successive requests change only the length of the tail.
+    const auto &primary = captures[key];
+    bool alternate = primary && primary->shape != x.shape && !optsJson.at("lowMemory").get<bool>();
+    const string tail = key + ":tail";
+    if (alternate && !captures.count(tail)) {
+        // Do not retain another engine if there is little headroom for its workspace.
+        const auto memory = resources();
+        const auto weight = fs::file_size(paths.at(key)) >> 20;
+        alternate = memory.value("gpuFreeMiB", 0ULL) > weight + 1024 &&
+                    memory.value("freeMiB", 0ULL) > weight + 1024;
+    }
+    const string slot = alternate ? tail : key;
+    auto &capture = captures[slot];
     if (capture && capture->shape != x.shape) {
         capture.reset();
-        sessions.erase(key);
+        sessions.erase(slot);
     }
-    auto &s = session(key);
+    auto &s = session(key, alternate);
 #ifdef _WIN64
     // Release the temporary module reference before returning to the host.
     // DLL teardown runs under the Windows loader lock.

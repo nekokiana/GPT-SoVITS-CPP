@@ -150,8 +150,9 @@ Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
     if (optsJson.at("cudaGraph").get<bool>() && key.rfind("dit-group-", 0) == 0)
         return replay(key, *inputs.at("x"), *inputs.at("step"));
     auto *s = &session(key);
-    const bool bind = cudaBinding() && (key == "gpt" || key.rfind("dit-", 0) == 0 ||
-                                        key == "cache-sub" || key == "cache-diff");
+    const bool web = optsJson.at("backend") == "webgpu" || optsJson.at("backend") == "vulkan";
+    const bool bind = (cudaBinding() || web) && (key == "gpt" || key.rfind("dit-", 0) == 0 ||
+                                                 key == "cache-sub" || key == "cache-diff");
     Ort::IoBinding binding(nullptr);
     if (bind)
         binding = Ort::IoBinding(*s);
@@ -186,7 +187,8 @@ Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
     if (bind) {
         // Keep the GPT KV cache, DiT hidden states and residuals on device. Only
         // logits, the drift scalar and final velocity are consumed on the host.
-        Ort::MemoryInfo gpu("Cuda", OrtDeviceAllocator, 0, OrtMemTypeDefault);
+        Ort::MemoryInfo gpu(web ? "WebGPU_Buffer" : "Cuda", OrtDeviceAllocator, 0,
+                            OrtMemTypeDefault);
         for (size_t i = 0; i < names.size(); ++i)
             binding.BindInput(names[i], args[i]);
         for (const char *output : outputs) {
@@ -195,7 +197,7 @@ Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
             binding.BindOutput(output, host ? mem : gpu);
         }
         Ort::RunOptions run;
-        if (reclaim)
+        if (reclaim && !web)
             run.AddConfigEntry("memory.enable_memory_arena_shrinkage", "gpu:0");
         s->Run(run, binding);
         values = binding.GetOutputValues();
@@ -373,7 +375,8 @@ int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size
         e->progress = 4;
         e->publish("running");
         bool reused = false;
-        e->hits = e->total = 0;
+        e->hits = e->total = e->eligible = 0;
+        e->minDrift = 0;
         F audio = e->infer(voices, reused);
         e->checkpoint();
         uint32_t rate = o["version"] == "v2ProPlus" ? 32000 : 48000;
@@ -389,6 +392,9 @@ int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size
                       {"steps", o["version"] == "v5turbo" ? o["steps"] : J(nullptr)},
                       {"referenceHit", e->referenceHit},
                       {"cacheHits", e->hits},
+                      {"cacheEligible", e->eligible},
+                      {"cacheMinDrift", e->eligible ? J(e->minDrift) : J(nullptr)},
+                      {"cacheThreshold", o["ditThreshold"]},
                       {"evaluations", e->total},
                       {"seed", o["seed"]}};
         if (o["lowMemory"].get<bool>())

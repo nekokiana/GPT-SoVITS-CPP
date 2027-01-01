@@ -30,7 +30,7 @@ inline void require(bool b, string msg) {
 struct T {
     variant<F, I, L> data;
     L shape;
-    // CUDA-only intermediate. Its owning session outlives this inference request.
+    // GPU intermediate. Its owning session outlives this inference request.
     shared_ptr<Ort::Value> device;
     T() = default;
     template <typename A> T(vector<A> x, L dims) : data(std::move(x)), shape(std::move(dims)) {}
@@ -100,12 +100,13 @@ struct gsv_engine {
     void checkpoint() const;
     int groupEnd(int start, int stop) const;
 
-    uint32_t hits = 0, total = 0;
+    uint32_t hits = 0, total = 0, eligible = 0;
+    float minDrift = 0;
     explicit gsv_engine(const char *);
     void load(string version);
     J &dict(string key);
     bool cudaBinding() const;
-    Ort::Session &session(const string &key);
+    Ort::Session &session(const string &key, bool alternate = false);
     Map run(const string &key, const map<string, const T *> &inputs);
     Features process(string text, string lang);
     F infer(vector<Voice> &, bool &);
