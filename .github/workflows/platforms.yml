@@ -57,6 +57,7 @@ jobs:
           espeak-ng -s 145 -w ref.wav "$PROMPT"
           python3 tests/platform_models.py
           python3 tests/desktop.py dist/bin models ref.wav "$PROMPT"
+          python3 tests/direct.py dist/lib/libgsv.so models ref.wav "$PROMPT"
           python3 tests/residency.py dist/lib/libgsv.so models ref.wav "$PROMPT" --version v2ProPlus
       - uses: actions/upload-artifact@v4
         with:

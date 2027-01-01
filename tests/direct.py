@@ -35,6 +35,7 @@ def synth(**options):
     try:
         wav = c.string_at(result.wav.data,result.wav.size)
         with wave.open(io.BytesIO(wav)) as f:
+            assert result.rate == (48000 if options.get("version") == "v5turbo" else 32000)
             assert f.getframerate() == result.rate and f.getnframes() > 1000
             assert any(f.readframes(f.getnframes()))
             print(options.get("version", "v2ProPlus"), options.get("targetLang", "all_zh"),

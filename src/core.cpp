@@ -361,13 +361,8 @@ int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size
         auto start = Clock::now();
         require(json && out && (n || (!clips && !e->preset.empty())),
                 "Missing reference or invalid arguments");
-        J inherit = e->loadedDefaults;
-        if (e->active.is_object()) {
-            if (!inherit.is_object())
-                inherit = J::object();
-            inherit.update(e->active);
-        }
-        auto settings = options(json, n ? n : e->preset.size(), inherit);
+        // ABI v1 treats each request as independent. Only gsv_load installs defaults.
+        auto settings = options(json, n ? n : e->preset.size(), e->loadedDefaults);
         require(e->registry.count(settings.at("modelId").get<string>()), "Unknown modelId");
         auto voices = n ? decode(clips, n) : e->preset;
         touched = true;
