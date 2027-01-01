@@ -12,8 +12,11 @@ def fetch(entry):
     for host in ["modelscope.cn", "www.modelscope.cn"]:
         url = f"https://{host}/models/leletxh/GPT-SoVITS-ONNX/resolve/master/{path.relative_to('models').as_posix()}"
         if not path.exists():
+            # Some curl versions apply the transfer cap to redirect bodies as
+            # well. The 159-byte cache graph is smaller than CDN redirect pages.
+            transfer_cap = max(65536, info["bytes"])
             result = subprocess.run(["curl", "-fsSL", "--proto", "=https", "--retry", "2",
-                                     "--max-time", "420", "--max-filesize", str(info["bytes"]),
+                                     "--max-time", "900", "--max-filesize", str(transfer_cap),
                                      "-o", str(path), url])
             if result.returncode:
                 path.unlink(missing_ok=True)
@@ -37,7 +40,8 @@ if __name__ == "__main__":
         for item in json.loads(manifest.read_text())["files"].values():
             entries.append((folder / item["file"], item))
     assert len(entries) == 58
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    entries.sort(key=lambda entry: -entry[1]["bytes"])
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(fetch, entries))
     for manifest in Path("manifests").glob("*.json"):
         dest = Path("models") / manifest.stem / "manifest.json"
