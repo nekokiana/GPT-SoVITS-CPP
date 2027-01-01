@@ -173,3 +173,20 @@ jobs:
           python tests/desktop.py dist/bin models ref.wav "$env:PROMPT"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/direct.py dist/bin/gsv.dll models ref.wav "$env:PROMPT"
+      - name: Include runtime notices in Windows build
+        if: inputs.speech
+        run: |
+          New-Item -ItemType Directory -Force dist/share/onnxruntime
+          Copy-Item "onnxruntime-win-x64-$env:ORT/LICENSE*" dist/share/onnxruntime/
+          Copy-Item "onnxruntime-win-x64-$env:ORT/ThirdPartyNotices*" dist/share/onnxruntime/
+          Copy-Item README.md,docs,examples -Destination dist/ -Recurse
+          $libs = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/share"
+          Get-ChildItem "$libs/*/copyright" | ForEach-Object {
+            Copy-Item $_.FullName ("dist/share/" + $_.Directory.Name + "-copyright.txt")
+          }
+      - uses: actions/upload-artifact@v4
+        if: inputs.speech
+        with:
+          name: windows-x64-tested
+          path: dist/
+          retention-days: 1

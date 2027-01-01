@@ -10,7 +10,7 @@ from pathlib import Path
 def fetch(entry):
     path, info = entry
     for host in ["modelscope.cn", "www.modelscope.cn"]:
-        url = f"https://{host}/models/leletxh/GPT-SoVITS-ONNX/resolve/master/{path.relative_to('models')}"
+        url = f"https://{host}/models/leletxh/GPT-SoVITS-ONNX/resolve/master/{path.relative_to('models').as_posix()}"
         if not path.exists():
             result = subprocess.run(["curl", "-fsSL", "--proto", "=https", "--retry", "2",
                                      "--max-time", "420", "--max-filesize", str(info["bytes"]),
