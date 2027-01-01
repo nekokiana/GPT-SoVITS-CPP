@@ -1,0 +1,3 @@
+#pragma once
+static constexpr char page[] = R"GSV_HTML(@GSV_TEST_PAGE@)GSV_HTML";
+static constexpr char javascript[] = R"GSV_JS(@GSV_TEST_JS@)GSV_JS";

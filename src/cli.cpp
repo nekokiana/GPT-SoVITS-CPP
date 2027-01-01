@@ -82,7 +82,7 @@ static int execute(const Args &args) {
     if (args.empty() || args[0] == "--help") {
         cout << "gsv-cli --models DIR [--model-dir NAME=PATH] --reference ref.wav --text TEXT "
                 "--output out.wav [--extra "
-                "ref2.wav] [--speed 1.1] [--overwrite]\n"
+                "ref2.wav] [--modelId NAME] [--steps 4] [--speed 1.1] [--overwrite]\n"
                 "gsv-cli --models DIR [--model-dir NAME=PATH] --csv jobs.csv [--options "
                 "settings.json]\nOptions: "
              << gsv_defaults() << endl;

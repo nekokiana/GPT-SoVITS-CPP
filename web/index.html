@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GPT-SoVITS · 本地合成</title>
+<style>
+*{box-sizing:border-box}
+:root{font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;color:#173333;background:#f3f7f6;--green:#006c63;--line:#d7e3e0}
+body,h1,h2,p{margin:0}
+header{background:#fff;border-bottom:1px solid var(--line)}
+.wrap{width:min(1160px,94%);margin:auto}
+.row,header .wrap{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header .wrap{padding:16px 0}
+h1{font-size:19px;letter-spacing:-.4px}h2{font-size:16px}
+small,.hint{color:#58716d;font-size:13px}
+strong{font-weight:600}svg{color:var(--green)}
+.spacer{margin-left:auto}
+main{padding:18px 0 30px;display:grid;grid-template-columns:1.5fr 1fr;gap:16px;align-items:start}
+section,.stack{display:grid;gap:14px;min-width:0}
+section{background:white;border:1px solid var(--line);border-radius:18px;padding:20px}
+.stats{grid-column:1/-1;grid-template-columns:1.25fr 1.5fr 1fr 1fr;gap:0;padding:17px 0}
+.stats div{padding:0 18px;border-left:1px solid var(--line);display:grid;gap:3px;min-width:0;align-content:start}
+.stats div:first-child{border:none}
+.stats strong{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#online{color:var(--green);background:#def4ef;padding:4px 11px;border-radius:16px}
+label{display:grid;gap:5px;flex:1;min-width:0;color:#395450;font-size:13px}
+textarea,input,select,button,a{font:inherit;color:inherit}
+textarea,input,select{border:1px solid #bdcfcb;border-radius:10px;background:white;padding:9px 10px;min-width:0;width:100%;font-size:14px}
+textarea{resize:vertical;display:block;line-height:1.7}
+#text{font-size:16px}
+:focus-visible{outline:3px solid #42aa9b;outline-offset:2px}
+button,a{background:#e3f3ef;color:var(--green);border:none;border-radius:22px;cursor:pointer;padding:9px 16px;font-weight:600;text-decoration:none}
+button:hover,a:hover{background:#cdebe4}
+button:disabled{opacity:.48;cursor:default}
+#generate{padding:12px 34px;background:var(--green);color:white;font-size:15px}
+#stop{color:#9c3328;background:#ffede9}
+.plain{background:none;padding:5px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.check{display:flex;align-items:center;flex-direction:row;gap:7px;flex:auto}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--green)}
+.drop{border:1px dashed #8ab8af;border-radius:13px;position:relative;padding:21px 12px;text-align:center;display:block;background:#f5fbf9;color:var(--green);overflow-wrap:anywhere}
+.drop input{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer}
+.drop:focus-within{outline:2px solid var(--green)}
+audio{width:100%;height:40px}
+#status{overflow:auto;height:46px;font-size:13px;overflow-wrap:anywhere}
+#progress{display:block;width:100%;height:6px;accent-color:var(--green)}
+#status.error{color:#ad3429}
+summary{cursor:pointer;color:var(--green);font-weight:600}
+details[open] summary{margin-bottom:12px}
+details{border-top:1px solid var(--line);padding-top:12px}
+select.compact{width:auto;max-width:49%}
+#tip{color:#865217;font-size:13px}
+[hidden]{display:none!important}
+@media(max-width:820px){main{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr;row-gap:12px}.stats div:nth-child(3){border:none}.stats div{padding:0 12px}section{padding:15px}h1{font-size:16px}}
+</style>
+<header><div class="wrap">
+<svg width="29" height="29" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M3 13v4m6-9v14M15 3v24M21 9v12m6-8v4"/></svg>
+<h1>GPT-SoVITS</h1><small>本地合成</small><span class="spacer" id="online">正在连接</span>
+</div></header>
+<main class="wrap">
+<section class="stats" aria-label="运行状态">
+<div><small>驻留模型</small><strong id="resident">未加载</strong><small id="sessions">等待请求</small></div>
+<div><small>设备</small><strong id="device">—</strong><small id="cpu">—</small></div>
+<div><small>上次推理 · 含初始化</small><strong id="latency">—</strong><small id="rtf">—</small></div>
+<div><small>资源占用</small><strong id="memory">—</strong><small id="vram">—</small></div>
+</section>
+<div class="stack">
+<section>
+<div class="row"><h2>参考音频</h2><button class="plain spacer" id="record">录音</button><button class="plain" id="remove">移除</button></div>
+<label class="drop"><strong id="fileName">拖入或选择参考音频</strong><br><small>使用有权使用的 3–10 秒清晰单人录音</small><input type="file" accept="audio/*" id="reference" aria-label="参考音频"></label>
+<audio id="preview" controls hidden></audio>
+<label id="extraLabel">辅助音频 · 最多 16 段<input type="file" multiple accept="audio/*" id="extra"></label>
+<div class="row"><label>参考语种<select id="promptLang"></select></label><label class="check" id="freeLabel"><input type="checkbox" id="refFree">无参考文本</label></div>
+<textarea id="prompt" aria-label="参考文本" rows="2" placeholder="填写录音中的原话"></textarea>
+</section>
+<section>
+<div class="row"><h2>合成文本</h2><select class="compact spacer" aria-label="合成语种" id="targetLang"></select></div>
+<textarea id="text" rows="5" aria-label="合成文本" placeholder="输入合成文本，换行可分段"></textarea>
+<div class="row"><select class="compact" id="cut" aria-label="手动切分方式"><option value="none">默认不切</option><option value="four">凑四句一切</option><option value="fifty">凑 50 字一切</option><option value="zh">中文句号</option><option value="en">英文句号</option><option value="punctuation">按标点切分</option></select><button class="plain" id="split">预览切分</button><small class="spacer" id="count">0 字</small><button class="plain" id="clear">清空</button></div>
+<div hidden id="manual"><textarea rows="4" id="splitResult" aria-label="切分预览"></textarea><button id="apply">应用切分</button> <button id="dismiss">取消</button></div>
+<div><div id="status" role="status">等待合成</div><progress id="progress" value="0" max="1" aria-label="总进度"></progress></div>
+<div class="row"><small>仅发送到本机服务</small><button id="stop" class="spacer" disabled>停止</button><button id="generate">合成语音</button></div>
+</section>
+<section><div class="row"><h2>合成结果</h2><small id="resultInfo"></small><a id="download" class="spacer" download="speech.wav" hidden>下载 WAV</a></div><audio id="result" controls></audio></section>
+</div>
+<div class="stack">
+<section>
+<h2>模型与设备</h2>
+<label>专用模型<select id="modelId"><option value="default">default</option></select></label>
+<div class="two">
+<label>模型版本<select id="version"><option>v2ProPlus</option><option>v5turbo</option></select></label>
+<label>执行后端<select id="backend"><option value="auto">自动 · CPU</option><option value="cpu">CPU</option><option value="cuda">CUDA</option><option value="tensorrt">TensorRT</option><option value="vulkan">Vulkan</option><option value="webgpu">WebGPU</option><option value="coreml">CoreML</option><option value="xnnpack">XNNPACK</option></select></label>
+</div>
+<label>扩散计算图<select id="profile"><option value="standard">标准</option><option value="fp32">融合 · FP32</option><option value="fp16">融合 · 混合 FP16</option></select></label>
+<div class="row"><label class="check"><input type="checkbox" id="lowMemory">低内存模式</label><label class="check"><input type="checkbox" id="cudaGraph">CUDA Graph</label></div>
+<small id="modeNote">首次合成自动加载，切换模型时释放旧会话。</small>
+<div class="row"><button id="load">加载模型</button><button class="plain" id="unload">卸载模型</button></div>
+</section>
+<section>
+<div class="row"><h2>推理参数</h2><button class="spacer plain" id="reset">恢复默认</button></div>
+<div class="two" id="basic"></div>
+<div class="row"><label>随机种子<input id="seed" type="number" min="-1" max="4294967295" step="1"></label><button id="useSeed" class="plain" disabled>使用上次种子</button></div>
+<label class="check"><input type="checkbox" id="freeze">复用上次语义</label>
+<label class="check"><input type="checkbox" id="useG2pw">中文多音字消歧</label>
+<div class="two" id="diffusion"><label>扩散步数<select id="steps"><option>4</option><option>8</option><option>16</option><option>32</option></select></label></div>
+<p id="tip">v5turbo 扩散步数过少时可能出现电音。</p>
+<details><summary>DiT 缓存设置</summary><div class="two" id="cache"><label>模式<select id="ditCache"><option value="off">关闭</option><option value="auto">自动</option><option>f4</option><option>f8</option><option>f16</option></select></label></div><small>仅 v5turbo 16 或 32 步生效</small></details>
+</section>
+</div>
+</main>
+<script src="/app.js"></script>
+</html>

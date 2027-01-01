@@ -64,9 +64,10 @@ void cuda(Ort::SessionOptions &config) {
         raw, api.ReleaseCUDAProviderOptions);
     // Dynamic lengths and dozens of separate graphs make exhaustive cuDNN searches expensive.
     const char *keys[] = {"cudnn_conv_algo_search", "arena_extend_strategy",
-                          "do_copy_in_default_stream", "use_tf32"};
-    const char *values[] = {"HEURISTIC", "kSameAsRequested", "1", "1"};
-    Ort::ThrowOnError(api.UpdateCUDAProviderOptions(raw, keys, values, 4));
+                          "do_copy_in_default_stream", "use_tf32", "cudnn_conv_use_max_workspace"};
+    const char *values[] = {"HEURISTIC", "kSameAsRequested", "1", "1", "0"};
+    Ort::ThrowOnError(
+        api.UpdateCUDAProviderOptions(raw, keys, values, sizeof(keys) / sizeof(*keys)));
     config.AppendExecutionProvider_CUDA_V2(*options);
 }
 } // namespace
@@ -84,11 +85,13 @@ Ort::Session &gsv_engine::session(const string &key) {
         auto config = opts.Clone();
         const string backend = optsJson.at("backend");
         // Keep the language frontend in system RAM on CUDA to leave room for the acoustic model.
-        const bool frontend = key == "g2pw" || key.rfind("bert-", 0) == 0 || key == "en-g2p" ||
-                              (optsJson["version"] == "v5turbo" &&
-                               (key == "hubert" || key == "reference" || key == "prompt" ||
-                                (optsJson["profile"] == "standard" &&
-                                 (key == "bridge" || key == "encoder" || key == "condition"))));
+        const bool frontend =
+            key == "g2pw" || key.rfind("bert-", 0) == 0 || key == "en-g2p" ||
+            (optsJson["version"] == "v5turbo" &&
+             (key == "hubert" || key == "reference" || key == "prompt" ||
+              (optsJson["profile"] == "standard" &&
+               (key == "bridge" || key == "encoder" || key == "condition" ||
+                (key == "vocoder" && resources().value("gpuTotalMiB", 0) < 10240)))));
         if (backend == "tensorrt" && key.rfind("dit-group-", 0) == 0)
             tensorrt(config, optsJson.at("profile") == "fp16", optsJson.at("cudaGraph").get<bool>(),
                      graphHashes.at(key));
