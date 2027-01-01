@@ -163,7 +163,8 @@ void gsv_engine::guardMemory(uint64_t bytes) const {
     require(!cap || r.value("rssMiB", 0ULL) + need < cap, "RSS budget reached");
     require(r.value("freeMiB", UINT64_MAX) > limit("GSV_RAM_RESERVE_MIB", 512) + need,
             "Insufficient available memory");
-    if (cudaBinding() && !getenv("CUDA_VISIBLE_DEVICES"))
+    const char *visible = getenv("CUDA_VISIBLE_DEVICES");
+    if (cudaBinding() && (!visible || string(visible) == "0"))
         require(r.value("gpuFreeMiB", UINT64_MAX) > limit("GSV_VRAM_RESERVE_MIB", 384) + need,
                 "Insufficient GPU memory");
 }
