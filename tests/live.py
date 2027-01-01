@@ -1,16 +1,24 @@
 """Optional local stress probe for a server with --model-dir voice=... and native profiles."""
+import argparse
 import concurrent.futures
 import hashlib
 import http.client
+import io
 import json
-import sys
 import time
 import urllib.parse
+import wave
 from pathlib import Path
 
-url = urllib.parse.urlparse(sys.argv[1])
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('url')
+parser.add_argument('reference', type=Path)
+parser.add_argument('--dawn', choices=['webgpu', 'vulkan'],
+                    help='test explicit model loading and switching instead of CUDA/TensorRT stress')
+args = parser.parse_args()
+url = urllib.parse.urlparse(args.url)
 assert url.hostname in ('127.0.0.1', 'localhost')
-raw = Path(sys.argv[2]).read_bytes()
+raw = args.reference.read_bytes()
 headers = {'X-GSV-Client': '1'}
 opts = dict(modelId='voice', version='v5turbo', seed=5213, backend='tensorrt', profile='fp16',
             text='你好，今天天气很好。', steps=4, promptLang='en',
@@ -42,11 +50,38 @@ def generate(options, expected=200):
     if expected != 200:
         return
     assert data[:4] == b'RIFF' and len(data) > 10000 and any(data[44:])
+    with wave.open(io.BytesIO(data)) as audio:
+        assert audio.getframerate() == (48000 if options['version'] == 'v5turbo' else 32000)
+        assert audio.getnchannels() == 1 and audio.getsampwidth() == 2
     s = status()
-    digest = hashlib.sha256(data).hexdigest()[:16]
-    print(options['backend'], len(data), digest, s['sessions'],
+    for name in ('backend', 'profile'):
+        assert s['last'][name] == s['model'][name] == options[name], s
+    assert s['model']['version'] == options['version']
+    assert s['last']['steps'] == (options['steps'] if options['version'] == 'v5turbo' else None)
+    digest = hashlib.sha256(data).hexdigest()
+    print(options['backend'], options['version'], len(data), digest, s['sessions'],
           s['last']['latencyMs'], s['device'].get('gpuUsedMiB'), flush=True)
     return digest
+
+
+if args.dawn:
+    try:
+        for version, profile in [('v5turbo', 'fp32'), ('v2ProPlus', 'standard')]:
+            model = dict(modelId='voice', version=version, profile=profile, backend=args.dawn)
+            request('/model/load', json.dumps(model).encode())
+            loaded = status()
+            assert loaded['sessions'] and all(loaded['model'][k] == v for k, v in model.items())
+            job = opts | model | dict(steps=16)
+            first = generate(job)
+            created = status()['created']
+            second = generate(job)
+            warm = status()
+            assert warm['last']['referenceHit'] and warm['created'] == created
+            assert first == second, (version, first, second)
+    finally:
+        request('/model/unload', b'')
+        assert status()['sessions'] == 0
+    raise SystemExit(0)
 
 
 with concurrent.futures.ThreadPoolExecutor() as pool:
