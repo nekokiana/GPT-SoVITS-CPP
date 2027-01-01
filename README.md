@@ -87,7 +87,7 @@ CLI 用 `--参数名 值`，JSON、HTTP、CSV 使用同名字段，区分大小�
 | modelId | default | 已登记的本地 ONNX 模型目录别名 |
 | profile | standard | 标准图，或 v5turbo 专用 fp32、fp16 融合图 |
 | lowMemory | false | 开启后按阶段释放会话 |
-| backend | auto | auto 和 cpu 使用 CPU。tensorrt 需要 v5turbo 融合图。[cuda、webgpu 和 vulkan](docs/BUILD.md#gpu) 在 Linux 实测。coreml 和 xnnpack 需另配执行提供程序，尚未实测 |
+| backend | auto | [auto](docs/LINUX.md#自动选择后端) 在显存足够且运行库和融合图齐全时为 GeForce RTX 3060 及后续同档以上显卡选择 TensorRT，其余使用 CPU。tensorrt 需要 v5turbo 融合图。[cuda、webgpu 和 vulkan](docs/BUILD.md#gpu) 在 Linux 实测。coreml 和 xnnpack 需另配执行提供程序，尚未实测 |
 | promptLang / targetLang | all_zh | all_zh、en、all_ja、all_ko、all_yue、zh、ja、ko、yue、auto、auto_yue |
 | refFree | false | v2ProPlus 可跳过参考文本，留空时自动跳过 |
 | speed / pause | 1 / 0.3 | 语速 0.6–1.65，段后静音 0.01–1 秒 |

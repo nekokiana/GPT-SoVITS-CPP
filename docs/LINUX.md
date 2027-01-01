@@ -96,9 +96,21 @@ bin/gsv-cli --models models --version v5turbo --backend tensorrt --profile fp16 
 - TensorRT 用于融合 DiT，其他图按需由 CUDA 和 CPU 执行。语言前端留在 CPU 上，标准 v5turbo 在小显存设备上也用 CPU 执行声码器。KV 缓存、DiT 中间值和部分残差在 GPU 传递。标准图在扩散末步、GPT 在生成期间定期回收空闲显存块。
 - `lowMemory=true` 时按阶段释放会话，预加载仅初始化 GPT。推理会变慢。更长的音频建议手动分行。桌面 CLI 和 HTTP 默认启用常驻。
 
+## 自动选择后端
+
+命令行、HTTP 和动态库共用 `backend=auto`。加载 v5turbo 时，只有同时满足以下条件才尝试 TensorRT。
+
+- NVML 能识别 0 号卡为 GeForce RTX 3060 或后续世代的 60、70、80、90 档，包含笔记本和 Ti 等变体。未设置 `CUDA_VISIBLE_DEVICES`，或其值为 `0`。
+- 可用显存至少为 4608 MiB 加上 `GSV_VRAM_RESERVE_MIB`，默认共 4992 MiB。该值是加载前的筛选门槛，实际峰值与文本长度、参考音频、运行库和其他程序有关。
+- ORT 提供 CUDA 和 TensorRT 两个执行提供程序，且本地有对应融合图清单。自动模式下 `standard` 优先选融合 FP32，仅显式选择 `fp16` 才使用混合精度。模型文件仍需通过校验。
+
+其余情况使用 CPU，包括 v2ProPlus。自动模式遇到 ORT 异常或显存保护触发时记录错误，释放会话并以 CPU 重试一次。手动指定后端时直接返回错误。若要强制执行原始图，可指定 `cpu` 或 `cuda` 和 `standard`。
+
+通过 `/status` 或 `gsv_status` 查看 `requested` 里的请求设置和 `model` 里的实际后端、精度。相同模型设置沿用已选后端。显存释放或安装运行库后，可先卸载再重新加载以触发检测。
+
 ## 内存与恢复
 
-Linux 用 /proc 和 cgroup v2 检查可用内存。Windows 使用系统可用物理内存和进程工作集。NVML 提供 GPU 0 的整卡占用，包含其他应用。v2 接口将驱动预留量单列为 gpuReservedMiB，旧接口回退时可能包含在已用值中。进程内存为 RSS。缺少监测接口时显示不可用。设置 CUDA_VISIBLE_DEVICES 时不使用 NVML 0 号卡进行拦截。
+Linux 用 /proc 和 cgroup v2 检查可用内存。Windows 使用系统可用物理内存和进程工作集。NVML 提供 GPU 0 的整卡占用，包含其他应用。v2 接口将驱动预留量单列为 gpuReservedMiB，旧接口回退时可能包含在已用值中。进程内存为 RSS。缺少监测接口时显示不可用。CUDA_VISIBLE_DEVICES 已设置且值不为 0 时不使用 NVML 0 号卡进行拦截。
 
 | 环境变量 | 默认 MiB | 作用 |
 | --- | ---: | --- |
@@ -110,9 +122,9 @@ Linux 用 /proc 和 cgroup v2 检查可用内存。Windows 使用系统可用物
 
 ## 变长推理与显存
 
-- CUDA 和 TensorRT 使用两块交替写入的 GPT KV 缓冲区，按 128 列扩容。缓冲区随本段生成结束释放，推理会话保持常驻。TensorRT 磁盘引擎按图哈希隔离，首次编译仍可能耗时较长。
+- CUDA 和 TensorRT 使用两块交替写入的 GPT KV 缓冲区，按 128 列扩容。缓冲区随本段生成结束释放，推理会话保持常驻。TensorRT 的动态配置覆盖 1 至 1000 帧。磁盘引擎按配置版本和图哈希隔离，更新后首次编译可能耗时较长。
 - WebGPU 和 Vulkan 通过同一插件绑定设备内存，保留 GPT KV、条件张量、DiT 隐藏状态和缓存残差。每步仍需在 CPU 读取采样分数、漂移决策和最终速度场。
-- 已移除预览版 CUDA Graph。RTX 5070 Laptop 8 GB、融合 FP32、16 步、三块音频的对照中，双尺寸回放消除了重复建会话的开销，但关闭 DiT 时三次热请求中位数为 3.243 秒，普通 TensorRT 为 3.206 秒。回放还增加了约 1.5 GiB 整卡显存占用。上述结果限于本机和这条输入。
+- 已移除预览版 CUDA Graph。RTX 5070 Laptop 8 GB、融合 FP32、16 步、三块音频的对照中，双尺寸回放消除了重复建会话的开销，但关闭 DiT 时三次热请求中位数为 3.243 秒，普通 TensorRT 为 3.206 秒。回放还增加了约 1.5 GiB 整卡显存占用。另一次将捕获范围扩大到 GPT 单步解码的测试中，短、中、长三种输入也都没有提速。
 
 ## 历史版本的 Linux 单机复测
 

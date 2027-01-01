@@ -101,6 +101,15 @@ try:
     loaded = status()
     assert loaded['model']['modelId'] == 'test'
     assert 'cudaGraph' not in loaded['model']
+    assert loaded['requested']['backend'] == args.backend
+    assert loaded['requested']['profile'] == args.profile
+    if args.backend == 'auto':
+        assert loaded['model']['backend'] in ('cpu', 'tensorrt')
+        if loaded['model']['backend'] == 'tensorrt':
+            assert args.version == 'v5turbo'
+            assert loaded['model']['profile'] == ('fp16' if args.profile == 'fp16' else 'fp32')
+    else:
+        assert loaded['model'] == loaded['requested']
     assert lib.gsv_load(engine, b'{"cudaGraph":true}') and b"removed" in lib.gsv_error()
     legacy = json.dumps(json.loads(model) | dict(cudaGraph=False)).encode()
     assert not lib.gsv_load(engine, legacy) and status()['created'] == loaded['created']
@@ -108,9 +117,13 @@ try:
     assert not lib.gsv_load(engine, model) and status()['created'] == loaded['created']
     first = run()
     assert first['progress'] == 100
+    assert first['requested'] == loaded['requested']
+    assert first['last']['backend'] == first['model']['backend']
+    assert first['last']['profile'] == first['model']['profile']
     assert first['last']['steps'] == (args.steps if args.version=='v5turbo' else None)
     for _ in range(args.runs-1):
         warm = run()
+        assert warm['model'] == first['model'] and warm['requested'] == first['requested']
         assert warm['last']['referenceHit'] and warm['created'] == first['created']
     if args.check_dit:
         assert args.version == 'v5turbo'
@@ -128,6 +141,7 @@ try:
     assert lib.gsv_load(engine, b'{"version":"invalid"}') and status()['sessions'] == first['sessions']
     assert not lib.gsv_load(engine, b'{"version":"v2ProPlus"}')
     assert status()['model']['modelId'] == 'default'
+    assert status()['requested']['backend'] == 'auto' and status()['model']['backend'] == 'cpu'
     assert not lib.gsv_unload(engine) and not status()['sessions']
     if os.name == 'posix':
         os.environ['GSV_MAX_RSS_MIB'] = '1'
