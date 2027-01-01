@@ -1,77 +1,145 @@
-# Windows x64 GPU 复测
+# Windows x64 真机性能测试
 
-此页对应 dev 的本机测试包。Windows 端只做离线开发和验证，由 Linux 侧负责提交和发布。测试目录以 `build/windows-gpu-<提交号>` 命名，包含与程序同版的 tests、src、头文件和参考音频。请优先使用目录内的测试，避免混用上轮源码和新 DLL。模型仍从仓库根目录的 models 加载。
+适用于 `build/windows-gpu-dddf29d` 本地测试包。所有命令从该目录运行。若在仓库根目录，请先按 [交接说明](../WINDOWS_HANDOFF.md) 进入测试包。使用 64 位 Python 3.10 或以上版本，测试只用 Python 标准库。先检查已有工具。不要混用全局 Python 包里的 CUDA DLL 或覆盖旧测试结果。
 
-| 位置 | 用途 |
-| --- | --- |
-| bin | GPU 版 ONNX Runtime、执行提供程序、依赖、gsv.dll 和三个桌面程序 |
-| cpu/bin | 同次 Actions 生成的原始 CPU 包，用于基线与退出测试 |
-| ref.wav | 英文合成测试录音 |
-| SHA256SUMS | 本机测试包清单，不含外部模型和运行时产生的缓存 |
-
-请保留原来的 dist 与 build/dev-win。不要把测试包、缓存、模型、用户参考录音或机器路径提交到仓库。以下为单独的 PowerShell 测试命令，先从仓库根目录进入本轮测试目录。
-
-## 校验与 CPU 回归
+## 1. 核对测试包和硬件
 
 ```powershell
-Set-Location .\build\windows-gpu-b3c0571
 $models = (Resolve-Path ..\..\models).Path
 $prompt = 'Hello everyone. It is a beautiful day to go for a walk in the park.'
-Get-Content .\SHA256SUMS | ForEach-Object {
+$run = New-Item -ItemType Directory -Path ("results\" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$out = $run.FullName
+$bench = 'tests/benchmark_resident.py'
+python -c "import sys,struct; print(sys.version); assert sys.version_info >= (3,10) and struct.calcsize('P') == 8 and __debug__"
+Get-Content -Encoding utf8 .\SHA256SUMS | ForEach-Object {
     $sha, $file = $_ -split '  ', 2
-    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $sha) { throw $file }
+    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -ne $sha) { throw $file }
+}
+Get-Content -Encoding utf8 .\MODELS.sha256 | ForEach-Object {
+    $sha, $file = $_ -split '  ', 2
+    if ((Get-FileHash -LiteralPath (Join-Path $models $file) -Algorithm SHA256 -ErrorAction Stop).Hash -ne $sha) { throw $file }
 }
 .\cpu\bin\gsv-download.exe --models $models --verify
-python tests/desktop.py cpu/bin $models ref.wav "$prompt"
-python tests/direct.py cpu/bin/gsv.dll $models ref.wav "$prompt"
-python tests/residency.py cpu/bin/gsv.dll $models ref.wav "$prompt" --version v2ProPlus --recovery
+nvidia-smi --query-gpu=name,driver_version,memory.total,memory.reserved,memory.used,memory.free --format=csv
 ```
 
-在带控制台的普通终端执行，检查每条命令的退出码。desktop 应打印 Ctrl+Break、端口复用与合成中取消通过的消息。无控制台的普通环境跳过该项。另在独立控制台启动服务，分别实测 Ctrl+C 和关窗，并核对端口释放。关窗时系统只给有限的清理时间。
+每条原生程序命令后检查 `$LASTEXITCODE`。校验失败先排查文件版本。每次重新测试使用新的输出目录，避免混入上次数据。保留 `dist`、旧测试包及原始模型。CPU 包在 `cpu/bin`，GPU 包在 `bin`，基线是 `bin/gsv-da1bf17.dll`。版本与来源见 `PACKAGE.txt`。
 
-## GPU 运行库
+## 2. 固定输入与 CPU 基线
 
-本机测试目录采用 ORT 1.32.0 CUDA 13 x64、cuDNN 9、TensorRT 10.16.1 与 WebGPU 插件 0.6.0。保持 bin 下各 DLL 配套。下面的设置只影响当前 PowerShell 及其子进程。切换回 CPU 基线请另开终端。无需修改全局 PATH 或安装系统服务。
+本地 `cases/fixed.json` 已保存 Linux 对照使用的 69 字中文、带引号的原始提示文本和参考录音路径。请直接读取文件，避免复制时改变标点。基准为 v5turbo、融合 FP32、48 kHz、16 步、CFG 0、语速 1、停顿 0.3 秒、Top K 15、Top P 1、温度 1、重复惩罚 1.35、种子 3220468111，开启中文多音字消歧，整段输入，不复用上次语义。
+
+```powershell
+python $bench cpu/bin/gsv.dll $models cases/fixed.json "$out/cpu" --backend cpu --runs 3 --wav
+```
+
+每次命令启动独立进程，每个进程只加载一次模型。每条输入先做一次预热，再按 DiT 自动、关闭交替测 3 轮。自动模式前置层数为 -1，阈值 0.02，预热 8 步，下采样 4。单独记录预热和模型加载，不计入热请求。零命中时检查候选数和最低漂移，保留默认阈值。CPU 组耗时可能较长。
+
+复用测试工具时，输入为 UTF-8 JSON 数组，每个对象提供 `reference`（相对 JSON 文件的 WAV 路径）、`prompt`、`promptLang`、中文 `text` 和整数 `seed`。每次测试使用新的输出目录。
+
+## 3. GPU 固定输入
+
+先用 nvidia-smi 检查后台负载。不要一边运行常驻服务一边测 DLL。若有其他服务占用大量显存，先保留其状态并记录阻塞，等待空闲后再测。不要擅自终止用户进程。自动模式的显存门槛不保证所有显式后端都能运行。
+
+以下设置仅在当前 PowerShell 及其子进程生效。保持控制台可见。GPU 包使用 ORT 1.32.0 CUDA 13 x64、cuDNN 9、TensorRT 10.16.1、WebGPU 插件 0.6.0 与 D3D12 依赖。Vulkan 需要可用的驱动。缺少依赖时保留原始错误，勿擅自切换系统开发者模式或更改全局 PATH。
 
 ```powershell
 $bin = (Resolve-Path .\bin).Path
 $env:Path = "$bin;$env:Path"
 $env:GSV_WEBGPU_LIBRARY = "$bin\onnxruntime_providers_webgpu.dll"
 $env:CUBLAS_WORKSPACE_CONFIG = ':16:8'
-$env:GSV_TRT_CACHE = (New-Item -ItemType Directory -Path .\trt-cache -Force).FullName
-nvidia-smi --query-gpu=name,driver_version,memory.total,memory.reserved,memory.used,memory.free --format=csv
+$cache = (New-Item -ItemType Directory -Path "$out/trt-fp32").FullName
+$env:GSV_TRT_CACHE = $cache
+python $bench bin/gsv.dll $models cases/fixed.json "$out/cuda" --backend cuda --runs 3 --wav
+python $bench bin/gsv.dll $models cases/fixed.json "$out/tensorrt" --backend tensorrt --runs 3 --wav
+python $bench bin/gsv.dll $models cases/fixed.json "$out/webgpu" --backend webgpu --runs 3 --wav
+python $bench bin/gsv.dll $models cases/fixed.json "$out/vulkan" --backend vulkan --runs 3 --wav
+python $bench bin/gsv.dll $models cases/fixed.json "$out/auto" --backend auto --profile standard --runs 3 --wav
 ```
 
-用每条命令启动独立进程。记录真实错误和退出码，某个后端失败时继续测试其他后端。每组按顺序运行，避免多个进程同时占用显存。
+- 自动模式下记录实际后端、图精度和可用显存。v5turbo 融合图与运行库齐全、显卡满足 RTX 3060 及后续同档以上条件、可用显存达到默认 4992 MiB 时预期选择 TensorRT FP32。详见[自动选择](LINUX.md#自动选择后端)。显存不足或执行提供程序不可用时可回退 CPU，勿将回退数据计入 GPU 组。
+- WebGPU 与 Vulkan 使用同一插件。WebGPU 使用默认配置，Vulkan 指定 Dawn 后端。另行记录实际使用的 GPU 或核显。若无法确认设备，请标注。首次 TensorRT 测试含构建引擎，记录建缓存开销。
+- 混合 FP16 单独比较，保留 16 步、输入和其他参数。不要复用不同精度或驱动的引擎。
 
 ```powershell
+python $bench bin/gsv.dll $models cases/fixed.json "$out/cuda-half" --backend cuda --profile fp16 --runs 3 --wav
+$env:GSV_TRT_CACHE = (New-Item -ItemType Directory -Path "$out/trt-fp16").FullName
+python $bench bin/gsv.dll $models cases/fixed.json "$out/tensorrt-half" --backend tensorrt --profile fp16 --runs 3 --wav
+$env:GSV_TRT_CACHE = $cache
+```
+
+## 4. 变长压力和同引擎显存对照
+
+`cases/varied.json` 含六组不同长度和两种参考录音。先使用新版完成每组一次首次合成、五次热请求，共 36 次。再把已有的 **Windows 本机** FP32 引擎复制两份，分别用上个无 CG 版本 da1bf17 和新版 dddf29d 测同样的四组输入，各 12 次。不要跨系统复制 Linux 引擎。两版均关闭 DiT 和语义复用。
+
+```powershell
+python $bench bin/gsv.dll $models cases/varied.json "$out/varied" --backend tensorrt --runs 5 --cache off --wav
+$engines = Get-ChildItem -Path $cache -Recurse -Filter *.engine
+if (-not $engines) { throw 'No cached Windows TensorRT engines' }
+$originalHashes = ($engines | Get-FileHash -Algorithm SHA256).Hash | Sort-Object
+Copy-Item -LiteralPath $cache -Destination "$out/trt-before" -Recurse
+Copy-Item -LiteralPath $cache -Destination "$out/trt-after" -Recurse
+$env:GSV_TRT_CACHE = "$out\trt-before"
+python $bench bin/gsv-da1bf17.dll $models cases/memory.json "$out/before" --backend tensorrt --cache off --runs 2 --wav
+$env:GSV_TRT_CACHE = "$out\trt-after"
+python $bench bin/gsv.dll $models cases/memory.json "$out/after" --backend tensorrt --cache off --runs 2 --wav
+$env:GSV_TRT_CACHE = $cache
+$before = Import-Csv "$out/before/requests.csv"
+$after = Import-Csv "$out/after/requests.csv"
+if ($before.Count -ne 12 -or $after.Count -ne 12) { throw 'Incomplete memory A/B' }
+Compare-Object $before $after -Property case,round,seed,referenceSha256,audioSeconds,sha256
+foreach ($dir in 'trt-before','trt-after') {
+    $hashes = (Get-ChildItem "$out/$dir" -Recurse -Filter *.engine | Get-FileHash -Algorithm SHA256).Hash | Sort-Object
+    if (Compare-Object $originalHashes $hashes) { Write-Warning "Engine changed in $dir" }
+}
+```
+
+若引擎未生成、尺寸变化导致重编译或两份引擎哈希有差异，应标明无法确认同引擎。比较相同输入和轮次下的峰值、合成后占用、热延迟和哈希。差异需保留 WAV 在本地试听，检查爆音、截断、漏字、变调、电音等。速度和显存都重要。若出现显存保护、驱动错误或崩溃，记录最后成功的轮次和错误，检查退出后资源是否释放，勿关闭保护机制硬跑。
+
+## 5. 读数与交付
+
+- `run.json` 包含 DLL 与输入清单哈希、加载前设备信息、加载耗时、实际模型、卸载后读数，以及按实际后端、精度和 DiT 模式分组的热请求中位数、P95、实时倍速和波形哈希数量。三到五次热请求的最近秩 P95 是样本最大值，只作初步参考。
+- `requests.csv` 每行一次请求。`case` 从 1 开始，`round=0` 是该输入首次请求。`latencyMs` 为引擎耗时，`wallMs` 为宿主调用耗时。核对音频时长、RTF、参考命中、会话累计创建数、DiT 候选、命中和漂移。加 `--wav` 仅保存每个输入每种模式第一轮热请求的 WAV。
+- 约每 20 ms 采样，可能错过瞬时峰值。`rssMiB` 为进程工作集，`gpu0MiB` 为 NVML 整卡用量，`pidDedicatedMiB` 为 Windows PDH 按本进程汇总的跨适配器专用显存。后缀 Peak 和 After 分别为该次峰值和结束读数。缺失计数器留空。[进程计数器的局限](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/gpu-process-memory-counters-report-wrong-value)可能影响读数，请结合驱动读数与整卡基线核对。不同来源分别报告，勿直接相减。
+- 记录每组命令、退出码、驱动和运行库版本、首次加载、首条、热中位数、P95、倍速、峰值、请求后常驻及卸载后占用。按[报告模板](WINDOWS_RESULTS_TEMPLATE.md) 在外层仓库根目录填写 `WINDOWS_GPU_RESULTS.md`，保留历史报告。不可用、失败和未测分别标明。
+- GitHub Actions 的手动 Windows 语音回归另外提供 `windows-cpu-benchmark`。它使用系统合成英文参考、短中文和 standard 图。真机对照按上文固定输入执行。公开仓库只含测试工具，不包含私人用例。
+
+## 6. 功能与退出回归
+
+在原终端完成 GPU 功能回归，先结束全部计时进程。通过提高预留量模拟可用显存不足，验证自动模式选中 CPU 后恢复原环境。再次启动服务器前检查 19880 端口是否空闲。
+
+```powershell
+$reserve = $env:GSV_VRAM_RESERVE_MIB
+try {
+    $env:GSV_VRAM_RESERVE_MIB = '65536'
+    python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --backend auto --runs 1
+    if ($LASTEXITCODE) { throw 'Automatic CPU fallback failed' }
+} finally {
+    $env:GSV_VRAM_RESERVE_MIB = $reserve
+}
 python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --version v2ProPlus --backend cuda --recovery
-python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --backend cuda --profile fp32 --steps 16
-python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --backend cuda --profile fp16 --steps 16 --runs 5
-python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --backend tensorrt --profile fp16 --steps 16 --runs 5
+$env:GSV_TRT_CACHE = "$out/trt-fp16"
 python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --backend tensorrt --profile fp16 --steps 16 --check-dit --runs 5
 python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --version v2ProPlus --backend webgpu
 python tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --version v2ProPlus --backend vulkan
-```
-
-- 每次测试先做显式加载，再打印首条和热请求。脚本末尾主动提交无效参数并验证恢复，出现 Unsupported version 日志符合预期。首次编译 TensorRT 引擎可能耗时较长。更换驱动、运行库或显卡后改用新缓存目录。
-- WebGPU 插件包含 D3D12 子目录。部分驱动或系统设置可能不支持预览版 Agility SDK。若插件加载失败，请记录错误，不要自行变更系统开发者模式。Vulkan 还需要可用的 Vulkan 驱动。
-
-## 服务器与页面
-
-```powershell
 .\bin\gsv-server.exe --models $models --model-dir "voice=$models" --port 19880
 ```
 
-打开 [本机页面](http://127.0.0.1:19880/)，选择 voice、v5turbo、CUDA、混合 FP16，上传 ref.wav，参考语言选英文，填写上文原话。目标为“你好，今天天气很好。”，种子 5213。比较 8 步与 16 步。低步数可能有电音。voice 指向原版模型，测试专用微调模型时请替换成有使用权限的完整 ONNX 目录。
-
-在第二个 PowerShell 窗口进入同一测试目录。仅对这个独立实例执行 live.py，它会取消推理、切换后端并卸载模型。请在确认 TensorRT 可以正常合成后再执行。
+访问 [本机页面](http://127.0.0.1:19880/)。使用 ref.wav 和上面的英文原文，检查 8、16 步、手动切分、总进度、常显提示、切换模型、实际后端、延迟和内存。voice 是原版的别名。另有获授权的专用模型时可指向完整 ONNX 目录。第二个控制台从测试包目录运行如下命令，**只对这个独立实例执行**。live.py 会取消请求、切换模型并卸载。
 
 ```powershell
 Invoke-RestMethod -Uri http://127.0.0.1:19880/status -Headers @{'X-GSV-Client'='1'} | ConvertTo-Json -Depth 5
 python tests/live.py http://127.0.0.1:19880 ref.wav
 ```
 
-对照 nvidia-smi 核对 gpuUsedMiB、gpuReservedMiB 和 gpuFreeMiB。NVML v2 单列驱动预留量，旧接口可能没有该字段。数值代表 GPU 0 整卡。关注变长、CFG、DiT 缓存、图回放、忙时 HTTP 429、取消后重载。若相同种子输出哈希不同，记录后端、库版本与输出长度，保留本地复现材料。
+核实忙时 429、取消后恢复、CFG、重复生成、模型切换、Ctrl+C 和关窗退出。确认端口释放。再开一个未修改 PATH 的普通终端，进入本轮测试包，执行 CPU 回归。
 
-将结果写到仓库根目录 WINDOWS_GPU_RESULTS.md，标明测试包提交号、命令、退出码、冷启动和热请求耗时、显存、主机工作集及剩余问题。保留先前的 WINDOWS_RESULTS.md。暂不推送、合并、打标签或发布。
+```powershell
+$models = (Resolve-Path ..\..\models).Path
+$prompt = 'Hello everyone. It is a beautiful day to go for a walk in the park.'
+python tests/desktop.py cpu/bin $models ref.wav "$prompt"
+python tests/direct.py cpu/bin/gsv.dll $models ref.wav "$prompt"
+python tests/residency.py cpu/bin/gsv.dll $models ref.wav "$prompt" --version v2ProPlus --recovery
+```
+
+检查 CLI、中文和空格路径、UTF-8 CSV、DLL 宿主、错误恢复、Ctrl+Break、空闲退出与端口复用。无控制台时明确记录跳过的项目。测试脚本主动触发的非法参数和内存预算错误应能恢复。

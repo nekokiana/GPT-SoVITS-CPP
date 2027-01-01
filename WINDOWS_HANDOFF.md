@@ -1,33 +1,27 @@
-# Windows 本机接续测试
+# Windows 11 真机交接 · dev
 
-本轮目标是验证 dev 的 Windows x64 桌面与 DLL 宿主稳定性。本轮由 Linux 侧负责推送和发布。进入仓库后先看工作区状态，保留本地改动。不要在 Windows 推送、合并、打标签或发布，不要切回 main。将补丁留在当前工作区，并把实测与待办记入 WINDOWS_RESULTS.md，方便回到 Linux 后接续。项目构建由 GitHub Actions 负责。
+本轮需要完成 **性能对照、显存采样和功能回归**。请在 Windows 真机使用独立 PowerShell 控制台，按 [测试说明](docs/WINDOWS_GPU.md) 执行，完成后把数据写到工作区根目录的 `WINDOWS_GPU_RESULTS.md`。保留之前的 `WINDOWS_RESULTS.md`。
 
-新一轮请先看 [Windows GPU 测试包与操作说明](docs/WINDOWS_GPU.md)。下方 dev-win 是上轮 CPU 基线。
+## 从这里开始
 
-## 本机文件
-
-- `build/dev-win/bin` 是 GitHub Actions 的 x64 CPU 构建，含三个 EXE、gsv.dll、ONNX Runtime 及依赖。导入库在 `build/dev-win/lib`，C 头文件在 `include/gsv.h`。保留 `dist` 中现有正式版。
-- `models` 是原版模型与字典。v5turbo 下另有 native-fp16 和 native-fp32 融合图。测试英文录音在 `build/dev-win/ref.wav`。回传时只带源代码、测试和文档，不包含录音、模型、机器环境、缓存和凭证。
-- [调用示例和诊断](docs/LINUX.md)中的 C、HTTP、命令行接口同样适用于 Windows。控制台应保持可见。先检查现有工具和依赖，测试 CPU 不需要重新下载模型。下列 PowerShell 命令均从仓库根目录运行。
+Windows 可见卷标为 `Project`。在该卷的 `GPT-SoVITS-CPP` 根目录运行以下命令。若当前已经在测试包内，直接打开包内的 `docs/WINDOWS_GPU.md`。
 
 ```powershell
 git status --short --branch
-$bin = "build/dev-win/bin"
-$ref = "build/dev-win/ref.wav"
-$prompt = "Hello everyone. It is a beautiful day to go for a walk in the park."
-& "$bin/gsv-download.exe" --models models --verify
-python tests/desktop.py $bin models $ref $prompt
-python tests/direct.py "$bin/gsv.dll" models $ref $prompt
-python tests/residency.py "$bin/gsv.dll" models $ref $prompt --version v2ProPlus
-& "$bin/gsv-server.exe" --models models --model-dir "voice=models" --port 9880
+Set-Location .\build\windows-gpu-dddf29d
+Get-Content -Encoding utf8 .\docs\WINDOWS_GPU.md
 ```
 
-## 检查清单
+- 测试包由 [dddf29d 的 Windows x64 Actions 产物](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53134814956) 和本地 GPU 运行库组成。基线 DLL 来自 [da1bf17](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53131153660)。两者都已移除 CUDA Graph。不要使用旧测试包、旧页面或带回放开关的命令。
+- 用包内的 tests、src、web 和头文件。外层仓库仍有上轮 Windows 改动，保留原状。模型和词典复用外层 `models`。两份 DLL 共用 Windows GPU 运行库，但必须用不同进程加载。
+- 保持接电、同一功耗模式。先记录 GPU、驱动、系统和空闲显存。性能测试串行执行，暂停其他占用大量显存的工作，避免同时运行推理服务器。某个后端失败时记录失败阶段、退出码和脱敏错误，继续其他组。自动回退 CPU 时单独标记。
+- 优先比较同引擎下的 **进程专用显存峰值、请求结束后的常驻量、卸载后余量和音频一致性**。保留节省显存且延迟可接受的方案。禁止对某条文本、音频或种子做特化，禁止用降步数、降精度或复用上次语义代替优化。
 
-1. 测试页打开 http://127.0.0.1:9880/，选择 voice、v5turbo，上传参考音频，填写英文原文并选择英文参考。比较 8、16 步。检查重复合成命中参考、实时率、延迟、进程工作集和内存。用中文、空格路径和 Excel UTF-8 CSV 检查 CLI。别名 voice 在示例中指向原版。若有授权的专用 ONNX 目录，替换为该目录再次测试，无需上传权重。
-2. 连续调用、取消、卸载和再次加载。检查未知模型、损坏 WAV、内存预算过低时的报错和恢复。验证 DLL v1 旧调用省略版本时回到默认 v2PP，显式 gsv_load 预设可被后续请求继承。并发访问只允许在所有调用结束后销毁。关闭控制台后观察进程是否退出。评估 Windows 控制台中断与服务的优雅停机，代码入口为 src/server.cpp。
-3. src/monitor.cpp 使用 Windows 进程工作集、可用物理内存和可选的 System32 NVML。核对 GPU 0 整卡显存与系统读数，无法读取时应显示不可用。测试多显卡时核实 CUDA 可见设备与 NVML 的编号对应关系。当前不支持逐进程 GPU 显存计数。
-4. GPU 后端请用独立目录和与编译版本匹配的 ORT GPU 库，避免改动 CPU 包。先核对显卡、驱动和已安装运行库。确认 CUDA 路径后依次检查 FP32/FP16 融合图、TensorRT、WebGPU 和 Vulkan。记录每个后端实际可用性，分开记录模型加载、首次合成和热请求。详细配置见 [GPU 说明](docs/BUILD.md#gpu)。未装合适依赖时保留待办。
-5. 新版使用普通 TensorRT，旧的 CUDA Graph 开关已移除。对照 tests/live.py 检查相同种子、变长、CFG、DiT 缓存和切换模型。
+## 交付清单
 
-请记录系统、GPU、运行库版本、git 提交、实测命令、退出码、测试结果及必要的脱敏日志。Windows 未经用户确认前不进行大版本发布。
+1. v5turbo 16 步固定输入，CPU、CUDA、TensorRT、WebGPU、Vulkan 分别先开再关 DiT。另测自动选择与 CUDA、TensorRT 混合 FP16。记录首次、热中位数、P95、倍速和缓存命中。
+2. TensorRT 两版同缓存对照 12 次，检查每条 WAV 哈希。再按规定顺序完成 36 次变长合成。若显存计数器不可用，报告缺失项与原因，不填零。对照 Linux 数据时注明 Windows 的 WDDM、驱动和图精度。
+3. 验证 v2ProPlus、v5turbo、DLL 复用、命令行及 CSV、HTTP、手动切分、模型切换、取消、内存保护和控制台退出。程序启动时控制台保持可见。
+4. 将每组的 `run.json`、`requests.csv`、失败日志及必要的试听样本留在测试包的 `results` 里。报告写明实际命令、结果目录和未测项。若要修复问题，在包外另存补丁并在报告中指出适用提交。
+
+Windows 端不推送、合并、打标签或发布。后续构建交给 GitHub Actions，待用户确认真机结果后再由 Linux 侧处理发布。私人录音、输入文本、模型、缓存、机器路径和凭证均留在本机。
