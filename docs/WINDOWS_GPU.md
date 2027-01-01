@@ -1,6 +1,6 @@
 # Windows x64 真机性能测试
 
-适用于 `build/windows-gpu-dddf29d` 本地测试包。所有命令从该目录运行。若在仓库根目录，请先按 [交接说明](../WINDOWS_HANDOFF.md) 进入测试包。使用 64 位 Python 3.10 或以上版本，测试只用 Python 标准库。先检查已有工具。不要混用全局 Python 包里的 CUDA DLL 或覆盖旧测试结果。
+以下保留 `build/windows-gpu-dddf29d` 的完整基准流程。旧包的 WebGPU 和 Vulkan 需要额外处理，详见[实测报告](WINDOWS.md)。新包的定向验证使用[当前交接清单](../WINDOWS_HANDOFF.md)。所有命令从该目录运行。若在仓库根目录，先进入上述旧包目录。使用 64 位 Python 3.10 或以上版本，测试只用 Python 标准库。先检查已有工具。不要混用全局 Python 包里的 CUDA DLL 或覆盖旧测试结果。
 
 ## 1. 核对测试包和硬件
 

@@ -49,7 +49,7 @@ gh workflow run platforms.yml -f target=all -f speech=true
 
 通过 CLI 的 `--backend`、HTTP 请求或 C ABI 的 JSON 字段 `backend` 选择。默认 [auto](LINUX.md#自动选择后端) 按 v5turbo 融合图、运行库和可用显存选择 TensorRT 或 CPU。Linux x64、Windows x64 构建链接 ORT 1.32.0，其他平台构建使用 1.22.0。不要混用不同版本的动态库。插件或设备不可用时显式请求会报错，启用后个别算子仍可由 ORT 放在 CPU 上执行。
 
-- **webgpu** 使用 [原生 WebGPU 插件](https://onnxruntime.ai/docs/execution-providers/WebGPU-ExecutionProvider.html)。从官方 onnxruntime-ep-webgpu 0.6.0 或 Microsoft.ML.OnnxRuntime.EP.WebGpu 包提取平台对应的提供程序，将环境变量 GSV_WEBGPU_LIBRARY 设置为受信任插件的绝对路径。Linux 使用 libonnxruntime_providers_webgpu.so。Windows 使用 onnxruntime_providers_webgpu.dll。路径只能由宿主程序配置。
+- **webgpu** 使用 [原生 WebGPU 插件](https://onnxruntime.ai/docs/execution-providers/WebGPU-ExecutionProvider.html)。从官方 onnxruntime-ep-webgpu 0.6.0 或 Microsoft.ML.OnnxRuntime.EP.WebGpu 包提取平台对应的提供程序，将环境变量 GSV_WEBGPU_LIBRARY 设置为受信任插件的绝对路径。Linux 使用 libonnxruntime_providers_webgpu.so。Windows 使用 onnxruntime_providers_webgpu.dll，配套 DXC 及 Vulkan 系统加载器见 [Windows 实测配置](WINDOWS.md#webgpu-与-vulkan-运行库)。路径只能由宿主程序配置。
 - **vulkan** 在同一原生插件中显式请求 Dawn 的 Vulkan 后端。要求驱动和插件支持 Vulkan。webgpu 由 Dawn 选择，Linux 下两者可能使用同一设备和图形 API。
 - **cuda** 在 Linux 下可使用 linux-core 配合 [官方 ORT GPU](https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0) 的 CUDA 12 或 13 版本。将同一包的 libonnxruntime.so.1、CUDA 和 shared 提供程序放入 lib，配置相应 NVIDIA 驱动、CUDA 运行库、cuBLAS、cuFFT、cuRAND 和 cuDNN 9 的搜索路径。不要用 CPU 库加载 CUDA 提供程序。
 

@@ -17,7 +17,7 @@ Native GPT-SoVITS inference with a stable C entry point, local WAV input/output,
 | 目标 | 进度 |
 | --- | --- |
 | Linux x86-64 | CPU 上实测两版模型，提供预编译开发预览包 |
-| Windows x64 | [Windows Server 2022](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53105644473) 已验证两版合成、DLL、CLI、CSV 和 HTTP，见[构建说明](docs/WINDOWS.md) |
+| Windows x64 | [Windows Server 2022](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53105644473) 已验证两版合成、DLL、CLI、CSV 和 HTTP，另见 [Windows 11 GPU 实测与依赖](docs/WINDOWS.md) |
 | macOS | [macOS 15 ARM64](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53104558492) 实测动态库、CSV 与 HTTP 合成 |
 | Android | [Android 14 x86_64 模拟器](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53105576070) 实测 Java/JNI 两版合成，ARM64 编译通过，未测真机 |
 | iOS | [iPhone 16 Pro 模拟器](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53104558492) 实测 Swift 调用和两版合成，未测真机 |

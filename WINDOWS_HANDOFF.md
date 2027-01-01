@@ -1,27 +1,71 @@
-# Windows 11 真机交接 · dev
+# Windows 11 真机交接 · WebGPU 与 Vulkan
 
-本轮需要完成 **性能对照、显存采样和功能回归**。请在 Windows 真机使用独立 PowerShell 控制台，按 [测试说明](docs/WINDOWS_GPU.md) 执行，完成后把数据写到工作区根目录的 `WINDOWS_GPU_RESULTS.md`。保留之前的 `WINDOWS_RESULTS.md`。
+上一轮的显存对照和各后端基准已完成，见[实测汇总](docs/WINDOWS.md)。本轮只复测新版 DLL、DXC 组合和控制台退出。不要覆盖已有的 WINDOWS_RESULTS.md、WINDOWS_GPU_RESULTS.md、WINDOWS_WEBGPU_RESULTS.md、旧包和外层工作区修改。Windows 端不推送、打标签或发布。
 
-## 从这里开始
+## 本机测试包
 
-Windows 可见卷标为 `Project`。在该卷的 `GPT-SoVITS-CPP` 根目录运行以下命令。若当前已经在测试包内，直接打开包内的 `docs/WINDOWS_GPU.md`。
+使用卷标 Project 的 GPT-SoVITS-CPP 目录。当前包为 `build/windows-webgpu-0b477ca`，含 [Actions 0b477ca](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53144735672) 的核心、三个程序、[813dd6b 的 HTTP 探针](https://github.com/nekokiana/GPT-SoVITS-CPP/commit/813dd6b)、ORT 1.32.0、WebGPU EP 0.6.0、D3D12 721 和本机已验证的 LunarG DXC。此包只用于这台机器的 WebGPU 与 Vulkan 复测，无需下载权重。CUDA、TensorRT 历史对照仍在旧包。不要混用新旧 bin，也不要手动预加载 vulkan-1.dll 或另放 dxil.dll。
+
+在独立 PowerShell 从外层目录进入新包，后续均使用包内文件。若已经在新包，请跳过第一行。
 
 ```powershell
-git status --short --branch
-Set-Location .\build\windows-gpu-dddf29d
-Get-Content -Encoding utf8 .\docs\WINDOWS_GPU.md
+Set-Location .\build\windows-webgpu-0b477ca
+$ErrorActionPreference = 'Stop'
+$models = (Resolve-Path ..\..\models).Path
+$bin = (Resolve-Path .\bin).Path
+$prompt = 'Hello everyone. It is a beautiful day to go for a walk in the park.'
+$out = (New-Item -ItemType Directory -Path ("results\" + (Get-Date -Format 'yyyyMMdd-HHmmss'))).FullName
+python -c "import struct,sys; assert __debug__ and struct.calcsize('P')==8 and sys.version_info>=(3,10)"
+if ($LASTEXITCODE) { throw 'Need 64-bit Python 3.10+ with assertions' }
+Get-Content -Encoding utf8 SHA256SUMS | ForEach-Object {
+    $hash, $file = $_ -split '  ', 2
+    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $hash) { throw $file }
+}
+Get-Content -Encoding utf8 MODELS.sha256 | ForEach-Object {
+    $hash, $file = $_ -split '  ', 2
+    if ((Get-FileHash -LiteralPath (Join-Path $models $file) -Algorithm SHA256).Hash -ne $hash) { throw $file }
+}
+Get-AuthenticodeSignature "$bin\dxcompiler.dll" | Format-List Status,SignerCertificate
+.\bin\gsv-download.exe --models $models --verify
+if ($LASTEXITCODE) { throw 'Model verification failed' }
+python tests/windows_providers.py "$bin\gsv.dll"
+if ($LASTEXITCODE) { throw 'Windows loader test failed' }
 ```
 
-- 测试包由 [dddf29d 的 Windows x64 Actions 产物](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53134814956) 和本地 GPU 运行库组成。基线 DLL 来自 [da1bf17](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/runs/53131153660)。两者都已移除 CUDA Graph。不要使用旧测试包、旧页面或带回放开关的命令。
-- 用包内的 tests、src、web 和头文件。外层仓库仍有上轮 Windows 改动，保留原状。模型和词典复用外层 `models`。两份 DLL 共用 Windows GPU 运行库，但必须用不同进程加载。
-- 保持接电、同一功耗模式。先记录 GPU、驱动、系统和空闲显存。性能测试串行执行，暂停其他占用大量显存的工作，避免同时运行推理服务器。某个后端失败时记录失败阶段、退出码和脱敏错误，继续其他组。自动回退 CPU 时单独标记。
-- 优先比较同引擎下的 **进程专用显存峰值、请求结束后的常驻量、卸载后余量和音频一致性**。保留节省显存且延迟可接受的方案。禁止对某条文本、音频或种子做特化，禁止用降步数、降精度或复用上次语义代替优化。
+核对 PACKAGE.txt 和 DXC 签名。新进程运行加载器测试时会故意不配置插件。已安装 Vulkan 运行库的机器应输出 `system Vulkan loader present: True` 并正常退出。若失败，记录原始错误并单独测试可用的后端。不要改全局 PATH 或系统设置。
 
-## 交付清单
+## 常驻 DLL 和性能
 
-1. v5turbo 16 步固定输入，CPU、CUDA、TensorRT、WebGPU、Vulkan 分别先开再关 DiT。另测自动选择与 CUDA、TensorRT 混合 FP16。记录首次、热中位数、P95、倍速和缓存命中。
-2. TensorRT 两版同缓存对照 12 次，检查每条 WAV 哈希。再按规定顺序完成 36 次变长合成。若显存计数器不可用，报告缺失项与原因，不填零。对照 Linux 数据时注明 Windows 的 WDDM、驱动和图精度。
-3. 验证 v2ProPlus、v5turbo、DLL 复用、命令行及 CSV、HTTP、手动切分、模型切换、取消、内存保护和控制台退出。程序启动时控制台保持可见。
-4. 将每组的 `run.json`、`requests.csv`、失败日志及必要的试听样本留在测试包的 `results` 里。报告写明实际命令、结果目录和未测项。若要修复问题，在包外另存补丁并在报告中指出适用提交。
+仅在当前终端设置环境。接电、同一功耗模式、串行测试，记录系统、驱动、空闲显存和实际适配器。若存在其他占用显存的任务，先记录并等待，勿终止用户进程。每条命令独立运行，记录退出码。失败时保留日志，继续另一组。只使用已有的 fixed.json，参数沿用[原始基准](docs/WINDOWS_GPU.md)。
 
-Windows 端不推送、合并、打标签或发布。后续构建交给 GitHub Actions，待用户确认真机结果后再由 Linux 侧处理发布。私人录音、输入文本、模型、缓存、机器路径和凭证均留在本机。
+```powershell
+$env:Path = "$bin;$env:Path"
+$env:GSV_WEBGPU_LIBRARY = "$bin\onnxruntime_providers_webgpu.dll"
+$env:CUBLAS_WORKSPACE_CONFIG = ':16:8'
+nvidia-smi --query-gpu=name,driver_version,memory.free --format=csv
+python -u tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --version v2ProPlus --backend vulkan
+python -u tests/benchmark_resident.py bin/gsv.dll $models cases/fixed.json "$out/vulkan" --backend vulkan --profile fp32 --steps 16 --runs 3 --wav
+python -u tests/residency.py bin/gsv.dll $models ref.wav "$prompt" --version v2ProPlus --backend webgpu
+python -u tests/benchmark_resident.py bin/gsv.dll $models cases/fixed.json "$out/webgpu" --backend webgpu --profile fp32 --steps 16 --runs 3 --wav
+```
+
+v5turbo 固定用例各 7 次，首条后交替 DiT 自动和关闭各三次。核对实际后端与图、48 kHz、12.78 秒、哈希、热中位数、P95、倍速、进程专用显存峰值与卸载后余量。v2ProPlus 为 standard 和 32 kHz。参考旧包 results 下 20270101-203354/vulkan-preload 和 20270101-2106-dxc/fixed-vksdk。若哈希不一致，保留样本并核对参数、时长与听感。不要针对某段音频调整实现。
+
+## HTTP 和退出
+
+在上述控制台启动独立服务。若端口已被占用，换用空闲端口并同步修改下方命令。
+
+```powershell
+.\bin\gsv-server.exe --models $models --model-dir "voice=$models" --port 19880
+```
+
+第二个控制台从新包目录执行。只针对本次测试服务运行，探针会切换和卸载模型。
+
+```powershell
+python -u tests/live.py http://127.0.0.1:19880 ref.wav --dawn vulkan
+python -u tests/live.py http://127.0.0.1:19880 ref.wav --dawn webgpu
+```
+
+每个后端依次加载 v5turbo、v2ProPlus，各合成两次。检查后端、精度、步数、采样率、WAV 哈希、参考命中、会话复用和卸载归零。确认进程实际加载 System32 的 Vulkan 运行库及包内 DXC。验证 Ctrl+Break、退出码和端口释放。若方便，另开独立 Windows Terminal 窗口手动关闭，仅关闭本次服务窗口并核对端口。无法确认时列为未测。
+
+结果另存于外层根目录 `WINDOWS_DAWN_RESULTS.md`，写明版本、执行命令、结果相对路径和剩余问题。原始音频、文本、模型、DLL、缓存及日志仅保留在本机。需修改代码时另存补丁并注明适用提交。正式发布由用户确认后再处理。
