@@ -1,0 +1,105 @@
+#include "internal.hpp"
+#include <cstdlib>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
+
+namespace {
+constexpr uint64_t MiB = 1024 * 1024;
+uint64_t limit(const char *key, uint64_t fallback) {
+    const char *raw = getenv(key);
+    if (!raw || !*raw)
+        return fallback;
+    size_t pos = 0;
+    auto value = stoull(raw, &pos);
+    require(pos == strlen(raw) && value <= 1024 * 1024, "Invalid memory limit");
+    return value;
+}
+#if defined(__linux__) && !defined(__ANDROID__)
+struct Nvml {
+    void *lib = dlopen("libnvidia-ml.so.1", RTLD_LOCAL | RTLD_LAZY);
+    void *device = nullptr;
+    bool started = false;
+    struct Memory {
+        unsigned long long total, free, used;
+    };
+    template <class F> F symbol(const char *name) {
+        return lib ? reinterpret_cast<F>(dlsym(lib, name)) : nullptr;
+    }
+    Nvml() {
+        auto init = symbol<int (*)()>("nvmlInit_v2");
+        auto get = symbol<int (*)(unsigned, void **)>("nvmlDeviceGetHandleByIndex_v2");
+        if (init && get && init() == 0) {
+            started = true;
+            if (get(0, &device))
+                device = nullptr;
+        }
+    }
+    ~Nvml() {
+        auto shutdown = symbol<int (*)()>("nvmlShutdown");
+        if (started && shutdown)
+            shutdown();
+        if (lib)
+            dlclose(lib);
+    }
+    void query(J &j) {
+        if (!device)
+            return;
+        char gpu[128]{};
+        auto name = symbol<int (*)(void *, char *, unsigned)>("nvmlDeviceGetName");
+        auto mem = symbol<int (*)(void *, Memory *)>("nvmlDeviceGetMemoryInfo");
+        Memory m{};
+        if (name && !name(device, gpu, sizeof(gpu)))
+            j["gpu"] = gpu;
+        if (mem && !mem(device, &m)) {
+            j["gpuUsedMiB"] = m.used / MiB;
+            j["gpuTotalMiB"] = m.total / MiB;
+            j["gpuFreeMiB"] = m.free / MiB;
+        }
+    }
+};
+#endif
+} // namespace
+J resources() {
+    J j = {{"threads", thread::hardware_concurrency()},
+           {"ort", OrtGetApiBase()->GetVersionString()}};
+#if defined(__linux__) && !defined(__ANDROID__)
+    static Nvml nv;
+    nv.query(j);
+    string line;
+    ifstream cpu("/proc/cpuinfo");
+    while (getline(cpu, line))
+        if (line.rfind("model name", 0) == 0) {
+            j["cpu"] = line.substr(line.find(':') + 2);
+            break;
+        }
+    ifstream mem("/proc/meminfo");
+    while (getline(mem, line)) {
+        if (line.rfind("MemAvailable:", 0) == 0)
+            j["freeMiB"] = stoull(line.substr(13)) / 1024;
+        if (line.rfind("MemTotal:", 0) == 0)
+            j["totalMiB"] = stoull(line.substr(9)) / 1024;
+    }
+    uint64_t pages, rss;
+    if (ifstream("/proc/self/statm") >> pages >> rss)
+        j["rssMiB"] = rss * sysconf(_SC_PAGESIZE) / MiB;
+    uint64_t cap, used;
+    if ((ifstream("/sys/fs/cgroup/memory.max") >> cap) &&
+        (ifstream("/sys/fs/cgroup/memory.current") >> used))
+        j["freeMiB"] =
+            min<uint64_t>(j.value("freeMiB", UINT64_MAX), (cap > used ? cap - used : 0) / MiB);
+#endif
+    return j;
+}
+void gsv_engine::guardMemory(uint64_t bytes) const {
+    auto r = resources();
+    auto need = bytes / MiB;
+    auto cap = limit("GSV_MAX_RSS_MIB", 0);
+    require(!cap || r.value("rssMiB", 0ULL) + need < cap, "RSS budget reached");
+    require(r.value("freeMiB", UINT64_MAX) > limit("GSV_RAM_RESERVE_MIB", 512) + need,
+            "Insufficient available memory");
+    if (cudaBinding() && !getenv("CUDA_VISIBLE_DEVICES"))
+        require(r.value("gpuFreeMiB", UINT64_MAX) > limit("GSV_VRAM_RESERVE_MIB", 384) + need,
+                "Insufficient GPU memory");
+}

@@ -30,6 +30,25 @@ void webgpu(Ort::Env &env, Ort::SessionOptions &config, bool vulkan) {
     config.AppendExecutionProvider_V2(env, available, settings);
 }
 
+void tensorrt(Ort::SessionOptions &config, bool half, bool graph) {
+    const auto &api = Ort::GetApi();
+    OrtTensorRTProviderOptionsV2 *raw = nullptr;
+    Ort::ThrowOnError(api.CreateTensorRTProviderOptions(&raw));
+    unique_ptr<OrtTensorRTProviderOptionsV2, decltype(api.ReleaseTensorRTProviderOptions)> options(
+        raw, api.ReleaseTensorRTProviderOptions);
+    const char *cache = getenv("GSV_TRT_CACHE");
+    if (cache)
+        require(fs::u8path(cache).is_absolute() && fs::is_directory(fs::u8path(cache)),
+                "GSV_TRT_CACHE must be an existing absolute directory");
+    const char *keys[] = {"trt_fp16_enable",        "trt_cuda_graph_enable",
+                          "trt_max_workspace_size", "trt_builder_optimization_level",
+                          "trt_min_subgraph_size",  "trt_engine_cache_enable",
+                          "trt_engine_cache_path"};
+    const char *values[] = {half ? "1" : "0",  graph ? "1" : "0", "536870912", "1", "8",
+                            cache ? "1" : "0", cache ? cache : ""};
+    Ort::ThrowOnError(api.UpdateTensorRTProviderOptions(raw, keys, values, cache ? 7 : 5));
+    config.AppendExecutionProvider_TensorRT_V2(*options);
+}
 void cuda(Ort::SessionOptions &config) {
     const auto &api = Ort::GetApi();
     OrtCUDAProviderOptionsV2 *raw = nullptr;
@@ -46,17 +65,25 @@ void cuda(Ort::SessionOptions &config) {
 } // namespace
 
 bool gsv_engine::cudaBinding() const {
-    return optsJson.at("backend") == "cuda" && !getenv("GSV_CUDA_BASELINE");
+    return (optsJson.at("backend") == "cuda" && !getenv("GSV_CUDA_BASELINE")) ||
+           optsJson.at("backend") == "tensorrt";
 }
 
 Ort::Session &gsv_engine::session(const string &key) {
     auto &s = sessions[key];
     if (!s) {
+        checkpoint();
+        guardMemory(fs::file_size(paths.at(key)));
         auto config = opts.Clone();
         const string backend = optsJson.at("backend");
-        if (cudaBinding())
+        // Keep the language frontend in system RAM on CUDA to leave room for the acoustic model.
+        const bool frontend = key == "g2pw" || key.rfind("bert-", 0) == 0 || key == "en-g2p";
+        if (backend == "tensorrt" && key.rfind("dit-group-", 0) == 0)
+            tensorrt(config, optsJson.at("profile") == "fp16",
+                     optsJson.at("cudaGraph").get<bool>());
+        if (cudaBinding() && !frontend)
             cuda(config);
-        else if (backend == "cuda")
+        else if (backend == "cuda" && !frontend)
             config.AppendExecutionProvider_CUDA(OrtCUDAProviderOptions{});
         else if (backend == "webgpu" || backend == "vulkan")
             webgpu(env, config, backend == "vulkan");
@@ -65,6 +92,7 @@ Ort::Session &gsv_engine::session(const string &key) {
         else if (backend == "xnnpack")
             config.AppendExecutionProvider("XNNPACK", {});
         s = make_unique<Ort::Session>(env, paths.at(key).c_str(), config);
+        ++sessionCreates;
     }
     return *s;
 }

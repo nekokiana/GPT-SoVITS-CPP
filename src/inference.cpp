@@ -1,6 +1,6 @@
 #include "internal.hpp"
-#include <sstream>
 #include <set>
+#include <sstream>
 namespace {
 struct Random {
     uint32_t state;
@@ -180,8 +180,12 @@ struct Branch {
         T step = vec({i * 32 / o["steps"].get<int>()});
         T trunk = e.run("dit-trunk", {{"x", &x}, {"condition", &cond}}).at("out");
         auto blocks = [&](T a, int from, int to) {
-            for (int k = from; k < to; k++)
-                a = e.run("dit-" + to_string(k), {{"x", &a}, {"step", &step}}).at("out");
+            for (int k = from; k < to;) {
+                int next = e.groupEnd(k, to);
+                auto key = (next == k + 1 ? "dit-" : "dit-group-") + to_string(k);
+                a = e.run(key, {{"x", &a}, {"step", &step}}).at("out");
+                k = next;
+            }
             return a;
         };
         T mid;
@@ -211,7 +215,8 @@ struct Branch {
 F diffuse(gsv_engine &e, F features, const F &prompt, Random &rng) {
     int n = features.size() / 512, ref = prompt.size() / 100, steps = e.optsJson["steps"];
     double cfg = e.optsJson["cfg"];
-    T feat = tensor(std::move(features), 512), m = tensor(join(prompt, F((n - ref) * 100), 100), 100);
+    T feat = tensor(std::move(features), 512),
+      m = tensor(join(prompt, F((n - ref) * 100), 100), 100);
     auto cond = e.run("condition", {{"features", &feat}, {"mel", &m}});
     Branch positive(e, cond.at("positive")), negative(e, cond.at("negative"));
     T x = tensor(rng.noise(n * 100, .875), 100);
@@ -275,59 +280,82 @@ F gsv_engine::infer(vector<Voice> &clips, bool &reused) {
     string transcript = o["prompt"];
     bool need = !pro || (!reused && !o["refFree"].get<bool>() &&
                          transcript.find_first_not_of(" \r\t") != string::npos);
+    auto &saved = this->reference;
+    auto cacheKey = J::array({transcript, o["promptLang"], o["useG2pw"], pause, need}).dump();
+    referenceHit = saved.key == cacheKey && saved.clips.size() == clips.size() &&
+                   equal(clips.begin(), clips.end(), saved.clips.begin(),
+                         [](auto &a, auto &b) { return a.high == b.high && a.low == b.low; });
     if (need)
-        ref = process(transcript, o["promptLang"]);
+        ref = referenceHit ? saved.transcript : process(transcript, o["promptLang"]);
     if (!reused)
         for (auto &s : lines)
             targets.push_back(process(s, o["targetLang"]));
-    sessions.clear();
-    if (need) {
+    if (o["lowMemory"].get<bool>())
+        sessions.clear();
+    if (referenceHit)
+        prompt = saved.codes;
+    else if (need) {
         F pcm = clip.low;
         pcm.resize(pcm.size() + int(32000 * pause));
         T input(std::move(pcm), {1, int64_t(clip.low.size() + int(32000 * pause))});
         auto ssl = run("hubert", {{"pcm", &input}}).at("ssl");
         prompt = run("prompt", {{"ssl", &ssl}}).at("codes").i();
-        sessions.clear();
+        if (o["lowMemory"].get<bool>())
+            sessions.clear();
     }
     for (auto &t : targets) {
         job.phones.push_back(t.phones);
         job.codes.push_back(generate(*this, ref, t, prompt, rng));
     }
-    sessions.clear();
+    if (o["lowMemory"].get<bool>())
+        sessions.clear();
     F bank(pro ? 80 * 256 : 100 * 641);
     ifstream file(paths.at("filters"), ios::binary);
     require(bool(file.read((char *)bank.data(), bank.size() * 4)), "Missing filter coefficients");
     F style(pro ? 1024 : 512);
     size_t begin = clips.size() > 1 ? 1 : 0;
-    for (size_t i = begin; i < clips.size(); i++) {
-        T spec = tensor(spectrum(clips[i].high, 2048, 640, 704), 704), sp;
-        map<string, const T *> args = {{"spec", &spec}};
-        if (pro) {
-            F fb = speaker(clips[i].low, bank);
-            int frames = fb.size() / 80;
-            T f(std::move(fb), {1, frames, 80});
-            sp = run("speaker", {{"fbank", &f}}).at("speaker_vector");
-            sp.shape = {1, 20480};
-            args["speaker"] = &sp;
+    if (referenceHit)
+        style = saved.style;
+    else
+        for (size_t i = begin; i < clips.size(); i++) {
+            T spec = tensor(spectrum(clips[i].high, 2048, 640, 704), 704), sp;
+            map<string, const T *> args = {{"spec", &spec}};
+            if (pro) {
+                F fb = speaker(clips[i].low, bank);
+                int frames = fb.size() / 80;
+                T f(std::move(fb), {1, frames, 80});
+                sp = run("speaker", {{"fbank", &f}}).at("speaker_vector");
+                sp.shape = {1, 20480};
+                args["speaker"] = &sp;
+            }
+            auto v = run("reference", args).at("ge").f();
+            require(v.size() == style.size(), "Bad reference shape");
+            for (size_t k = 0; k < v.size(); k++)
+                style[k] += v[k] / (clips.size() - begin);
         }
-        auto v = run("reference", args).at("ge").f();
-        require(v.size() == style.size(), "Bad reference shape");
-        for (size_t k = 0; k < v.size(); k++)
-            style[k] += v[k] / (clips.size() - begin);
-    }
-    sessions.clear();
+    if (o["lowMemory"].get<bool>())
+        sessions.clear();
     T ge = tensor(style, style.size());
     F reference, conditioning;
     int count = 0;
-    if (!pro) {
+    if (referenceHit) {
+        reference = saved.features;
+        conditioning = saved.conditioning;
+        count = conditioning.size() / 100;
+    } else if (!pro) {
         auto a = encode(*this, prompt, ref.phones, ge, 1, false), b = mel(clip.high, bank);
         int end = min(a.size() / 512, b.size() / 100);
         count = min(500, end);
         reference = columns(a, 512, end - count, count);
         conditioning = columns(b, 100, end - count, count);
     }
+    if (!referenceHit)
+        saved = {std::move(clips), cacheKey,  std::move(ref), std::move(prompt),
+                 std::move(style), reference, conditioning};
     F out;
     for (size_t i = 0; i < lines.size(); i++) {
+        checkpoint();
+        guardMemory();
         F x = encode(*this, job.codes.at(i), job.phones.at(i), ge, o["speed"], pro);
         if (!pro) {
             F features = reference, m = conditioning, all;

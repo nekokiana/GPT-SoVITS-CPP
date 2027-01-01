@@ -1,18 +1,22 @@
 #pragma once
 #include "gsv.h"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <json.hpp>
+#include <memory>
 #include <mutex>
 #include <numeric>
 #include <onnxruntime_cxx_api.h>
 #include <random>
+#include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
-#include <utility>
 using namespace std;
 namespace fs = std::filesystem;
 using J = nlohmann::json;
@@ -50,6 +54,14 @@ struct History {
     string key;
     vector<I> phones, codes;
 };
+J resources();
+struct Reference {
+    vector<Voice> clips;
+    string key;
+    Features transcript;
+    I codes;
+    F style, features, conditioning;
+};
 struct gsv_engine {
     fs::path root;
     mutex lock;
@@ -62,6 +74,21 @@ struct gsv_engine {
     map<string, fs::path> paths;
     J optsJson;
     History history;
+    Reference reference;
+    J active, metrics;
+    mutex snapshotLock;
+    J snapshot;
+    atomic<bool> cancelled{false};
+    atomic<unsigned> calls{0};
+    bool referenceHit = false, explicitLoad = false;
+    size_t sessionCreates = 0;
+    void guardMemory(uint64_t bytes = 0) const;
+    void reset() noexcept;
+    void select(const J &settings, bool eager);
+    void publish(const char *state);
+    void checkpoint() const;
+    int groupEnd(int start, int stop) const;
+
     uint32_t hits = 0, total = 0;
     explicit gsv_engine(const char *);
     void load(string version);

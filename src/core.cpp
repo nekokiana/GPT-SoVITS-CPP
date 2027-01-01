@@ -1,11 +1,19 @@
 #include "internal.hpp"
 #include <thread>
 #include <zlib.h>
-static thread_local string errorText;
+static thread_local char errorText[2048]{};
+static int failure(const char *msg) noexcept {
+    snprintf(errorText, sizeof(errorText), "%s", msg);
+    fprintf(stderr, "[gsv] %s\n", errorText);
+    fflush(stderr);
+    return -1;
+}
 static const string defaults =
-    R"({"version":"v2ProPlus","backend":"auto","prompt":"","text":"","promptLang":"all_zh","targetLang":"all_zh","refFree":false,"speed":1,"pause":0.3,"topK":15,"topP":1,"temperature":1,"repetition":1.35,"seed":-1,"freeze":false,"steps":4,"cfg":0,"useG2pw":true,"ditCache":"off","ditFront":-1,"ditThreshold":0.02,"ditWarmup":8,"ditDownsample":4})";
-static J options(const char *raw, size_t count) {
+    R"({"version":"v2ProPlus","backend":"auto","lowMemory":false,"profile":"standard","cudaGraph":false,"prompt":"","text":"","promptLang":"all_zh","targetLang":"all_zh","refFree":false,"speed":1,"pause":0.3,"topK":15,"topP":1,"temperature":1,"repetition":1.35,"seed":-1,"freeze":false,"steps":4,"cfg":0,"useG2pw":true,"ditCache":"off","ditFront":-1,"ditThreshold":0.02,"ditWarmup":8,"ditDownsample":4})";
+static J options(const char *raw, size_t count, const J &inherit = nullptr) {
     J o = J::parse(defaults), input = J::parse(raw);
+    if (inherit.is_object())
+        o.update(inherit);
     require(input.is_object(), "options must be a JSON object");
     for (auto &[k, v] : input.items()) {
         require(o.contains(k), "Unknown option: " + k);
@@ -34,8 +42,17 @@ static J options(const char *raw, size_t count) {
     };
     choice("steps", {4, 8, 16, 32});
     choice("ditCache", {"off", "auto", "f4", "f8", "f16"});
-    choice("backend", {"cpu", "auto", "cuda", "vulkan", "webgpu", "coreml", "xnnpack"});
+    choice("backend", {"cpu", "auto", "cuda", "tensorrt", "vulkan", "webgpu", "coreml", "xnnpack"});
     choice("version", {"v2ProPlus", "v5turbo"});
+    choice("profile", {"standard", "fp16", "fp32"});
+    require(o["profile"] == "standard" || o["version"] == "v5turbo",
+            "Native DiT profiles require v5turbo");
+    require(o["backend"] != "tensorrt" || o["profile"] != "standard",
+            "TensorRT requires a native DiT profile");
+    require(!o["cudaGraph"].get<bool>() || o["backend"] == "tensorrt",
+            "CUDA Graph requires TensorRT");
+    if (!count)
+        return o;
     for (auto k : {"promptLang", "targetLang"})
         choice(k, {"all_zh", "zh", "en", "all_ja", "ja", "all_yue", "yue", "all_ko", "ko", "auto",
                    "auto_yue"});
@@ -121,9 +138,11 @@ string gsv_engine::unpack(string key) {
     return out;
 }
 Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
+    checkpoint();
+    ++calls;
     auto *s = &session(key);
     const bool bind = cudaBinding() && (key == "gpt" || key.rfind("dit-", 0) == 0 ||
-                                       key == "cache-sub" || key == "cache-diff");
+                                        key == "cache-sub" || key == "cache-diff");
     Ort::IoBinding binding(nullptr);
     if (bind)
         binding = Ort::IoBinding(*s);
@@ -162,7 +181,8 @@ Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
         for (size_t i = 0; i < names.size(); ++i)
             binding.BindInput(names[i], args[i]);
         for (const char *output : outputs) {
-            const bool host = key == "dit-head" || !strcmp(output, "logits") || !strcmp(output, "drift");
+            const bool host =
+                key == "dit-head" || !strcmp(output, "logits") || !strcmp(output, "drift");
             binding.BindOutput(output, host ? mem : gpu);
         }
         s->Run(Ort::RunOptions{nullptr}, binding);
@@ -193,7 +213,7 @@ Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
 }
 unsigned gsv_abi_version() { return 1; }
 const char *gsv_defaults() { return defaults.c_str(); }
-const char *gsv_error() { return errorText.c_str(); }
+const char *gsv_error() { return errorText; }
 gsv_engine *gsv_create(const char *dir) {
     try {
         require(OrtGetApiBase()->GetApi(ORT_API_VERSION) != nullptr,
@@ -201,10 +221,10 @@ gsv_engine *gsv_create(const char *dir) {
         require(dir && *dir, "Missing model directory");
         return new gsv_engine(dir);
     } catch (const exception &e) {
-        errorText = e.what();
+        failure(e.what());
         return nullptr;
     } catch (...) {
-        errorText = "Initialization failed";
+        failure("Initialization failed");
         return nullptr;
     }
 }
@@ -215,41 +235,110 @@ void gsv_release(gsv_result *r) {
     }
 }
 void gsv_destroy(gsv_engine *e) { delete e; }
+namespace {
+template <class Fn> int checked(gsv_engine *e, Fn fn) noexcept {
+    try {
+        require(e, "Missing engine");
+        lock_guard<mutex> guard(e->lock);
+        e->cancelled = false;
+        e->calls = 0;
+        bool touched = false;
+        try {
+            fn(touched);
+            errorText[0] = 0;
+            return 0;
+        } catch (...) {
+            // Validation errors are handled before changing the resident model.
+            if (touched) {
+                e->reset();
+                e->publish("empty");
+            }
+            throw;
+        }
+    } catch (const exception &ex) {
+        return failure(ex.what());
+    } catch (...) {
+        return failure("Unknown runtime failure");
+    }
+}
+} // namespace
+int gsv_load(gsv_engine *e, const char *json) {
+    return checked(e, [&](bool &touched) {
+        require(json, "Missing model options");
+        auto settings = options(json, 0);
+        touched = true;
+        e->select(settings, true);
+    });
+}
+int gsv_unload(gsv_engine *e) {
+    return checked(e, [&](bool &touched) {
+        touched = true;
+        e->reset();
+        e->publish("empty");
+    });
+}
+void gsv_cancel(gsv_engine *e) {
+    if (e)
+        e->cancelled = true;
+}
+const char *gsv_status(gsv_engine *e) {
+    static thread_local string result;
+    try {
+        require(e, "Missing engine");
+        J info;
+        {
+            lock_guard<mutex> guard(e->snapshotLock);
+            info = e->snapshot;
+        }
+        if (info.is_null())
+            info = {{"state", "empty"}, {"sessions", 0}};
+        info["calls"] = e->calls.load();
+        info["device"] = resources();
+        result = info.dump(-1, ' ', false, J::error_handler_t::replace);
+        return result.c_str();
+    } catch (const exception &ex) {
+        failure(ex.what());
+    } catch (...) {
+        failure("Status unavailable");
+    }
+    return nullptr;
+}
 int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size_t n,
                    gsv_result *out) {
     if (out)
         *out = {};
-    try {
-        require(e && json && clips && out && n >= 1 && n <= 17, "Invalid arguments");
-        lock_guard<mutex> guard(e->lock);
-        auto &o = e->optsJson;
-        o = options(json, n);
+    return checked(e, [&](bool &touched) {
+        using Clock = chrono::steady_clock;
+        auto start = Clock::now();
+        require(json && clips && out && n >= 1 && n <= 17, "Invalid arguments");
+        auto settings = options(json, n, e->explicitLoad ? e->active : J(nullptr));
         vector<Voice> voices;
-        for (size_t i = 0; i < n; i++)
+        for (size_t i = 0; i < n; ++i)
             voices.push_back(readWav(clips[i]));
-        e->load(o["version"]);
+        touched = true;
+        e->select(settings, false);
+        e->optsJson = std::move(settings);
+        auto &o = e->optsJson;
+        e->guardMemory();
+        e->publish("running");
         bool reused = false;
         e->hits = e->total = 0;
-        F audio;
-        try {
-            audio = e->infer(voices, reused);
-        } catch (...) {
-            e->sessions.clear();
-            throw;
-        }
-        e->sessions.clear();
+        F audio = e->infer(voices, reused);
+        e->checkpoint();
         uint32_t rate = o["version"] == "v2ProPlus" ? 32000 : 48000;
         auto data = wave(audio, rate);
-        auto p = new uint8_t[data.size()];
-        memcpy(p, data.data(), data.size());
-        *out = {{p, data.size()}, rate,    o["seed"].get<uint32_t>(),
-                uint32_t(reused), e->hits, e->total};
-        return 0;
-    } catch (const exception &ex) {
-        errorText = ex.what();
-        return -1;
-    } catch (...) {
-        errorText = "Synthesis failed";
-        return -1;
-    }
+        auto p = make_unique<uint8_t[]>(data.size());
+        memcpy(p.get(), data.data(), data.size());
+        double seconds = chrono::duration<double>(Clock::now() - start).count();
+        double length = double(audio.size()) / rate;
+        e->metrics = {{"latencyMs", seconds * 1000},     {"audioSeconds", length},
+                      {"rtf", seconds / length},         {"speed", length / seconds},
+                      {"referenceHit", e->referenceHit}, {"cacheHits", e->hits},
+                      {"evaluations", e->total},         {"seed", o["seed"]}};
+        if (o["lowMemory"].get<bool>())
+            e->sessions.clear();
+        e->publish("ready");
+        *out = {{p.release(), data.size()}, rate,    o["seed"].get<uint32_t>(),
+                uint32_t(reused),           e->hits, e->total};
+    });
 }

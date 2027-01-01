@@ -282,13 +282,15 @@ Features gsv_engine::process(string text, string lang) {
         if (type == "zh") {
             require(seq.size() <= 510, "Chinese segment exceeds 510 characters");
             auto py = mandarin(*this, seq, vocab);
-            sessions.erase("g2pw");
+            if (optsJson["lowMemory"].get<bool>())
+                sessions.erase("g2pw");
             auto token = tokens(seq, vocab);
             T hidden = ints(token);
             for (int k = 0; k < 4; k++) {
                 auto name = "bert-" + to_string(k);
                 hidden = run(name, {{"x", &hidden}}).at("hidden");
-                sessions.erase(name);
+                if (optsJson["lowMemory"].get<bool>())
+                    sessions.erase(name);
             }
             for (size_t i = 0; i < seq.size(); i++) {
                 size_t start = result.bert.size();
