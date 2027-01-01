@@ -44,6 +44,15 @@ with tempfile.TemporaryDirectory() as temp:
     inspect(raw, 32000)
     inspect(fast, 32000)
     print("CSV quoting, UTF-8 paths, rate, semantic reuse and error status passed", flush=True)
+    # The selected alias is the only root that has acoustic weights.
+    stub = root / "stub" / "gpt"
+    stub.mkdir(parents=True)
+    (stub / "manifest.json").write_bytes((models / "gpt" / "manifest.json").read_bytes())
+    subprocess.run([cli[0], "--models", stub.parent, "--model-dir", "voice=" + str(models),
+                    "--modelId", "voice", "--reference", source, "--prompt", transcript, "--promptLang", "en",
+                    "--text", "你好。", "--version", "v5turbo", "--steps", "4", "--cfg", "0.25",
+                    "--output", root / "voice.wav", "--seed", "5213"], check=True)
+    inspect((root / "voice.wav").read_bytes(), 48000)
 
 with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
@@ -73,6 +82,10 @@ try:
     def status_info():
         return json.loads(request("GET","/status",None,client)[2])
     assert status_info()["models"] == ["default","voice"]
+    if os.name == "nt" or sys.platform.startswith("linux"):
+        device = status_info()["device"]
+        assert 0 < device["rssMiB"] < device["totalMiB"]
+        assert 0 < device["freeMiB"] <= device["totalMiB"]
     defaults = json.loads(request("GET", "/defaults")[2])
     assert request("POST", "/synthesize")[0] == 403
     opts = dict(defaults, text="你好，今天天气很好。", version="v5turbo", seed=5213, steps=8,

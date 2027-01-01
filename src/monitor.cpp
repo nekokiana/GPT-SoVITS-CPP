@@ -3,6 +3,9 @@
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <dlfcn.h>
 #include <unistd.h>
+#elif defined(_WIN32)
+#include <psapi.h>
+#include <windows.h>
 #endif
 
 namespace {
@@ -16,16 +19,24 @@ uint64_t limit(const char *key, uint64_t fallback) {
     require(pos == strlen(raw) && value <= 1024 * 1024, "Invalid memory limit");
     return value;
 }
-#if defined(__linux__) && !defined(__ANDROID__)
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN64)
 struct Nvml {
+#ifdef _WIN64
+    HMODULE lib = LoadLibraryExW(L"nvml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+#else
     void *lib = dlopen("libnvidia-ml.so.1", RTLD_LOCAL | RTLD_LAZY);
+#endif
     void *device = nullptr;
     bool started = false;
     struct Memory {
         unsigned long long total, free, used;
     };
     template <class F> F symbol(const char *name) {
+#ifdef _WIN64
+        return lib ? reinterpret_cast<F>(GetProcAddress(lib, name)) : nullptr;
+#else
         return lib ? reinterpret_cast<F>(dlsym(lib, name)) : nullptr;
+#endif
     }
     Nvml() {
         auto init = symbol<int (*)()>("nvmlInit_v2");
@@ -40,8 +51,13 @@ struct Nvml {
         auto shutdown = symbol<int (*)()>("nvmlShutdown");
         if (started && shutdown)
             shutdown();
-        if (lib)
+        if (lib) {
+#ifdef _WIN64
+            FreeLibrary(lib);
+#else
             dlclose(lib);
+#endif
+        }
     }
     void query(J &j) {
         if (!device)
@@ -64,9 +80,23 @@ struct Nvml {
 J resources() {
     J j = {{"threads", thread::hardware_concurrency()},
            {"ort", OrtGetApiBase()->GetVersionString()}};
-#if defined(__linux__) && !defined(__ANDROID__)
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN64)
     static Nvml nv;
     nv.query(j);
+#endif
+#if defined(_WIN32)
+    MEMORYSTATUSEX mem{};
+    mem.dwLength = sizeof(mem);
+    if (GlobalMemoryStatusEx(&mem)) {
+        j["freeMiB"] = mem.ullAvailPhys / MiB;
+        j["totalMiB"] = mem.ullTotalPhys / MiB;
+    }
+    PROCESS_MEMORY_COUNTERS proc{};
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &proc, sizeof(proc)))
+        j["rssMiB"] = proc.WorkingSetSize / MiB;
+    if (const char *cpu = getenv("PROCESSOR_IDENTIFIER"))
+        j["cpu"] = cpu;
+#elif defined(__linux__) && !defined(__ANDROID__)
     string line;
     ifstream cpu("/proc/cpuinfo");
     while (getline(cpu, line))

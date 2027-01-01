@@ -45,8 +45,7 @@ void fail(JNIEnv *env, const char *message) {
             c = '?';
     auto type = env->FindClass("java/lang/IllegalArgumentException");
     if (type)
-        if (type)
-            env->ThrowNew(type, safe);
+        env->ThrowNew(type, safe);
 }
 } // namespace
 extern "C" JNIEXPORT jlong JNICALL Java_io_github_nekokiana_gsv_Gsv_open(JNIEnv *env, jclass,
