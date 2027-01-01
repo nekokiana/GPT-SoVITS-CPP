@@ -36,8 +36,10 @@ jobs:
           build/gsv-cli --help
       - name: Build iOS simulator library and Swift test
         run: |
-          curl -fsSL --retry 3 "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-$ORT.zip" -o runtime.zip
+          curl -fsSL --retry 3 "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$ORT/microsoft.ml.onnxruntime.$ORT.nupkg" -o runtime.nupkg
+          unzip -p runtime.nupkg runtimes/ios/native/onnxruntime.xcframework.zip > runtime.zip
           unzip -q runtime.zip -d ort
+          find ort -name onnxruntime
           framework=$(find "$PWD/ort" -path '*simulator*/onnxruntime.framework' -type d | head -1)
           test -n "$framework"
           cmake -S . -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator \
@@ -63,8 +65,7 @@ jobs:
         id: resources
         if: inputs.speech
         run: |
-          brew install espeak
-          espeak -s 150 -w ref.wav "$PROMPT"
+          say -r 150 --file-format=WAVE --data-format=LEI16@22050 -o ref.wav "$PROMPT"
           python3 tests/platform_models.py
       - name: macOS desktop synthesis
         if: inputs.speech
@@ -97,6 +98,9 @@ jobs:
         run: |
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           image='system-images;android-34;default;x86_64'
+          tools=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | head -1)
+          export PATH="$(dirname "$tools"):$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           sdkmanager "$image" "emulator"
           echo no | avdmanager create avd -n gsv -k "$image"
           "$ANDROID_HOME/emulator/emulator" -avd gsv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4608 -partition-size 8192 >emulator.log 2>&1 &
