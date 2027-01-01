@@ -33,6 +33,11 @@ struct Nvml {
     struct Memory {
         unsigned long long total, free, used;
     };
+    // nvmlMemory_v2_t distinguishes driver reservations from allocations.
+    struct MemoryV2 {
+        unsigned version;
+        unsigned long long total, reserved, free, used;
+    };
     template <class F> F symbol(const char *name) {
 #ifdef _WIN64
         return lib ? reinterpret_cast<F>(GetProcAddress(lib, name)) : nullptr;
@@ -67,10 +72,19 @@ struct Nvml {
         char gpu[128]{};
         auto name = symbol<int (*)(void *, char *, unsigned)>("nvmlDeviceGetName");
         auto mem = symbol<int (*)(void *, Memory *)>("nvmlDeviceGetMemoryInfo");
+        auto memV2 = symbol<int (*)(void *, MemoryV2 *)>("nvmlDeviceGetMemoryInfo_v2");
+        MemoryV2 current{};
+        current.version = sizeof(MemoryV2) | (2u << 24);
         Memory m{};
         if (name && !name(device, gpu, sizeof(gpu)))
             j["gpu"] = gpu;
-        if (mem && !mem(device, &m)) {
+        if (memV2 && !memV2(device, &current)) {
+            j["gpuReservedMiB"] = current.reserved / MiB;
+            m = {current.total, current.free, current.used};
+        } else if (!mem || mem(device, &m)) {
+            return;
+        }
+        if (m.total) {
             j["gpuUsedMiB"] = m.used / MiB;
             j["gpuTotalMiB"] = m.total / MiB;
             j["gpuFreeMiB"] = m.free / MiB;

@@ -1,6 +1,8 @@
 #include "internal.hpp"
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <dlfcn.h>
+#elif defined(_WIN64)
+#include <windows.h>
 #endif
 
 // TRT replay requires fixed addresses including the scalar timestep. A capture
@@ -26,9 +28,28 @@ struct Capture {
 };
 
 Map gsv_engine::replay(const string &key, const T &x, const T &step) {
-#if defined(__linux__) && !defined(__ANDROID__)
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN64)
     using Copy = int (*)(void *, const void *, size_t, int);
     struct Runtime {
+#ifdef _WIN64
+        HMODULE handle = nullptr;
+        Copy copy = nullptr;
+        Runtime() {
+            // Only borrow a runtime that ORT has already loaded. Do not search
+            // application paths or choose between multiple CUDA major versions.
+            HMODULE v13 = GetModuleHandleW(L"cudart64_13.dll");
+            HMODULE v12 = GetModuleHandleW(L"cudart64_12.dll");
+            require(!(v13 && v12), "Ambiguous CUDA runtime for CUDA Graph");
+            if ((v13 || v12) &&
+                GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                                   reinterpret_cast<LPCWSTR>(v13 ? v13 : v12), &handle))
+                copy = reinterpret_cast<Copy>(GetProcAddress(handle, "cudaMemcpy"));
+        }
+        ~Runtime() {
+            if (handle)
+                FreeLibrary(handle);
+        }
+#else
         void *handle = dlopen("libcudart.so.13", RTLD_LAZY | RTLD_NOLOAD);
         Copy copy = nullptr;
         Runtime() {
@@ -41,6 +62,7 @@ Map gsv_engine::replay(const string &key, const T &x, const T &step) {
             if (handle)
                 dlclose(handle);
         }
+#endif
     };
     require(x.device && x.shape.size() == 3 && x.shape[0] == 1 && x.shape[2] == 1024 &&
                 x.shape[1] > 0 && x.shape[1] <= 1000,
@@ -51,7 +73,13 @@ Map gsv_engine::replay(const string &key, const T &x, const T &step) {
         sessions.erase(key);
     }
     auto &s = session(key);
+#ifdef _WIN64
+    // Release the temporary module reference before returning to the host.
+    // DLL teardown runs under the Windows loader lock.
+    Runtime cuda;
+#else
     static Runtime cuda;
+#endif
     require(cuda.copy, "CUDA runtime unavailable");
     if (!capture)
         capture = make_shared<Capture>(s, x.shape);
@@ -67,6 +95,6 @@ Map gsv_engine::replay(const string &key, const T &x, const T &step) {
     out.device = c.output;
     return {{"out", std::move(out)}};
 #else
-    throw runtime_error("CUDA Graph currently requires Linux");
+    throw runtime_error("CUDA Graph requires Linux or Windows x64");
 #endif
 }

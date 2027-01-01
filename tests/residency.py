@@ -1,5 +1,6 @@
 """Exercise the release ABI from a host process. See docs/LINUX.md."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import ctypes as c
 import json
 import os
@@ -25,6 +26,7 @@ parser.add_argument('--profile', default='standard')
 parser.add_argument('--steps', type=int, default=4)
 parser.add_argument('--graph', action='store_true')
 parser.add_argument('--version', default='v5turbo')
+parser.add_argument('--recovery', action='store_true')
 parser.add_argument('--runs', type=int, default=2)
 args = parser.parse_args()
 lib = c.CDLL(args.library)
@@ -34,6 +36,7 @@ for name, ret, params in [
     ('register_model',c.c_int,[handle,c.c_char_p,c.c_char_p]),
     ('set_reference',c.c_int,[handle,c.POINTER(Bytes),c.c_size_t]),
     ('status',c.c_char_p,[handle]), ('unload',c.c_int,[handle]), ('destroy',None,[handle]),
+    ('cancel',None,[handle]),
     ('release',None,[c.POINTER(Result)]),
     ('synthesize',c.c_int,[handle,c.c_char_p,c.POINTER(Bytes),c.c_size_t,c.POINTER(Result)])]:
     fn = getattr(lib, 'gsv_'+name)
@@ -73,6 +76,26 @@ def run(**changes):
 
 try:
     assert not lib.gsv_set_reference(engine, c.byref(clip), 1)
+    if args.recovery:
+        bad = Bytes(clip.data, 3)
+        assert lib.gsv_set_reference(engine, c.byref(bad), 1) and lib.gsv_error()
+        assert lib.gsv_load(engine, b'{"modelId":"missing"}') and b"Unknown modelId" in lib.gsv_error()
+        assert not lib.gsv_load(engine, model), lib.gsv_error()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            job = pool.submit(run, text='你好，今天天气很好。' * 4)
+            deadline = time.monotonic() + 60
+            while status()['state'] != 'running':
+                assert not job.done() and time.monotonic() < deadline
+                time.sleep(.02)
+            lib.gsv_cancel(engine)
+            try:
+                job.result(timeout=60)
+            except RuntimeError as error:
+                assert str(error) == "Cancelled", error
+            else:
+                raise AssertionError("Cancellation ignored")
+        assert not status()['sessions']
+        assert not lib.gsv_set_reference(engine, c.byref(clip), 1)
     del clip, buf, raw
     start = time.perf_counter()
     assert lib.gsv_load(engine, model) == 0, lib.gsv_error()

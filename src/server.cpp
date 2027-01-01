@@ -2,14 +2,27 @@
 #include "page.hpp"
 #include <httplib.h>
 #include <mutex>
-#if defined(__linux__)
+#if defined(__linux__) || defined(_WIN32)
 #include <atomic>
 #include <csignal>
 #include <thread>
 namespace {
 std::atomic<bool> stopping{false};
 static_assert(std::atomic<bool>::is_always_lock_free);
+#ifdef _WIN32
+BOOL WINAPI shutdownRequested(DWORD event) {
+    if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT && event != CTRL_CLOSE_EVENT)
+        return FALSE;
+    stopping.store(true);
+    // Returning from a close handler can terminate the process immediately.
+    // Give the main thread time to drain workers and destroy the engine.
+    if (event == CTRL_CLOSE_EVENT)
+        Sleep(4500);
+    return TRUE;
+}
+#else
 void shutdownRequested(int) { stopping.store(true); }
+#endif
 } // namespace
 #endif
 static int execute(const Args &args) {
@@ -51,6 +64,14 @@ static int execute(const Args &args) {
         return (h == host || h == local) && req.get_header_value("X-GSV-Client") == "1" &&
                (!req.has_header("Origin") || req.get_header_value("Origin") == "http://" + h);
     };
+#if defined(__linux__) || defined(_WIN32)
+    server.set_pre_routing_handler([](const auto &, auto &res) {
+        if (!stopping.load())
+            return httplib::Server::HandlerResponse::Unhandled;
+        res.status = 503;
+        return httplib::Server::HandlerResponse::Handled;
+    });
+#endif
     server.set_default_headers(
         {{"X-Content-Type-Options", "nosniff"},
          {"Cache-Control", "no-store"},
@@ -147,19 +168,32 @@ static int execute(const Args &args) {
         }
     });
     cout << "Listening on http://127.0.0.1:" << port << "/" << endl;
-#if defined(__linux__)
-    // Signal handlers only set a flag. The controller cancels inference and
+#if defined(__linux__) || defined(_WIN32)
+    // The controller observes the shutdown flag, cancels inference and
     // closes the listener. httplib then joins workers before core destruction.
+#ifdef _WIN32
+    if (GetConsoleCP())
+        check(SetConsoleCtrlHandler(shutdownRequested, TRUE) != 0,
+              "Cannot install console handler");
+#else
     std::signal(SIGINT, shutdownRequested);
     std::signal(SIGTERM, shutdownRequested);
+#endif
     std::atomic<bool> done{false};
     std::thread control([&] {
         while (!done.load()) {
-            if (stopping && server.is_running()) {
-                cerr << "[gsv-server] Stopping" << endl;
+            if (stopping.load()) {
+                // A worker may still be validating its request when shutdown starts.
                 gsv_cancel(engine.ptr.get());
-                server.stop();
-                break;
+                if (server.is_running()) {
+                    cerr << "[gsv-server] Stopping" << endl;
+                    server.stop();
+                    while (!done.load()) {
+                        gsv_cancel(engine.ptr.get());
+                        this_thread::sleep_for(chrono::milliseconds(50));
+                    }
+                    break;
+                }
             }
             this_thread::sleep_for(chrono::milliseconds(100));
         }

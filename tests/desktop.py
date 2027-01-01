@@ -1,9 +1,11 @@
 """Offline desktop integration tests. Pass bin directory, model directory, WAV, transcript."""
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import http.client
 import io
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -25,7 +27,7 @@ def inspect(data, rate):
         assert any(wav.readframes(wav.getnframes()))
 
 
-with tempfile.TemporaryDirectory() as temp:
+with tempfile.TemporaryDirectory(prefix="语音 test ") as temp:
     root = Path(temp)
     (root / "ref.wav").write_bytes(source.read_bytes())
     jobs = root / "batch.csv"
@@ -57,7 +59,38 @@ with tempfile.TemporaryDirectory() as temp:
 with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
-server = subprocess.Popen([bin_dir / ("gsv-server" + suffix), "--models", models, "--port", str(port), "--model-dir", "voice="+str(models)])
+console = False
+if os.name == "nt":
+    import ctypes
+    kernel = ctypes.windll.kernel32
+    console = bool(kernel.GetConsoleCP())
+    if not console and os.getenv("GITHUB_ACTIONS") == "true":
+        # Some service runners start Python without a console. Give the server
+        # an actual console and its own group to target CTRL_BREAK safely.
+        assert kernel.AllocConsole(), "Cannot allocate Windows test console"
+        console = True
+def start_server():
+    return subprocess.Popen([bin_dir / ("gsv-server" + suffix), "--models", models,
+                             "--port", str(port), "--model-dir", "voice=" + str(models)],
+                            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if console else 0)
+
+
+def stop_server(server):
+    try:
+        if console:
+            server.send_signal(signal.CTRL_BREAK_EVENT)
+        else:
+            server.terminate()
+        server.wait(timeout=30)
+    finally:
+        if server.poll() is None:
+            server.kill()
+            server.wait()
+    if console or sys.platform.startswith("linux"):
+        assert server.returncode == 0, server.returncode
+
+
+server = start_server()
 try:
     def request(method, path, body=None, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=600)
@@ -111,7 +144,34 @@ try:
     assert status_info()["sessions"]==0
     print("HTTP defaults, validation, v5turbo and WAV passed")
 finally:
-    server.terminate()
-    server.wait(timeout=10)
-    if sys.platform.startswith("linux"):
-        assert server.returncode == 0
+    stop_server(server)
+
+if console or sys.platform.startswith("linux"):
+    # Rebind the same port and interrupt a real inference on a second server.
+    server = start_server()
+    try:
+        for _ in range(100):
+            try:
+                assert request("GET", "/health")[0] == 200
+                break
+            except ConnectionRefusedError:
+                time.sleep(.1)
+        assert server.poll() is None
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            busy = pool.submit(request, "POST", "/synthesize", body(opts | {"steps": 32}), headers)
+            try:
+                deadline = time.monotonic() + 90
+                while status_info()['state'] != 'running':
+                    assert not busy.done() and time.monotonic() < deadline
+                    time.sleep(.02)
+                assert server.poll() is None
+                stop_server(server)
+                code, _, response = busy.result(timeout=30)
+                assert code == 400 and b'Cancelled' in response, (code, response[:200])
+            finally:
+                if server.poll() is None:
+                    stop_server(server)
+        print("Ctrl+Break" if console else "SIGTERM", "idle, port reuse and active cancellation passed")
+    finally:
+        if server.poll() is None:
+            stop_server(server)

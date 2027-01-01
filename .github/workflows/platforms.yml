@@ -58,7 +58,7 @@ jobs:
           python3 tests/platform_models.py
           python3 tests/desktop.py dist/bin models ref.wav "$PROMPT"
           python3 tests/direct.py dist/lib/libgsv.so models ref.wav "$PROMPT"
-          python3 tests/residency.py dist/lib/libgsv.so models ref.wav "$PROMPT" --version v2ProPlus
+          python3 tests/residency.py dist/lib/libgsv.so models ref.wav "$PROMPT" --version v2ProPlus --recovery
       - uses: actions/upload-artifact@v4
         with:
           name: linux-core
@@ -272,7 +272,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/direct.py dist/bin/gsv.dll models ref.wav "$env:PROMPT"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/residency.py dist/bin/gsv.dll models ref.wav "$env:PROMPT" --version v2ProPlus
+          python tests/residency.py dist/bin/gsv.dll models ref.wav "$env:PROMPT" --version v2ProPlus --recovery
       - name: Include runtime notices in Windows build
         run: |
           New-Item -ItemType Directory -Force dist/share/onnxruntime
