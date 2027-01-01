@@ -75,13 +75,16 @@ static void synth(Engine &e, Json o, fs::path base, bool overwrite) {
          << endl;
 }
 static int execute(const Args &args) {
+    Args directories;
     string dir = "models", batch;
     Json o = Json::object();
     bool overwrite = false;
     if (args.empty() || args[0] == "--help") {
-        cout << "gsv-cli --models DIR --reference ref.wav --text TEXT --output out.wav [--extra "
+        cout << "gsv-cli --models DIR [--model-dir NAME=PATH] --reference ref.wav --text TEXT "
+                "--output out.wav [--extra "
                 "ref2.wav] [--speed 1.1] [--overwrite]\n"
-                "gsv-cli --models DIR --csv jobs.csv [--options settings.json]\nOptions: "
+                "gsv-cli --models DIR [--model-dir NAME=PATH] --csv jobs.csv [--options "
+                "settings.json]\nOptions: "
              << gsv_defaults() << endl;
         return 0;
     }
@@ -93,7 +96,9 @@ static int execute(const Args &args) {
         }
         check(k.rfind("--", 0) == 0 && ++i < args.size(), "Missing argument: " + k);
         auto &v = args[i];
-        if (k == "--models")
+        if (k == "--model-dir")
+            directories.push_back(args[i]);
+        else if (k == "--models")
             dir = v;
         else if (k == "--csv")
             batch = v;
@@ -105,6 +110,7 @@ static int execute(const Args &args) {
             assignOption(o, k.substr(2), v);
     }
     Engine engine(dir);
+    engine.addModels(directories);
     if (batch.empty()) {
         synth(engine, o, {}, overwrite);
         return 0;

@@ -48,6 +48,15 @@ static string loadFile(const fs::path &path) {
 }
 struct Engine {
     unique_ptr<gsv_engine, decltype(&gsv_destroy)> ptr;
+    void addModels(const Args &models) {
+        for (auto &entry : models) {
+            auto sep = entry.find('=');
+            check(sep != string::npos, "Expected --model-dir NAME=PATH");
+            if (gsv_register_model(ptr.get(), entry.substr(0, sep).c_str(),
+                                   entry.substr(sep + 1).c_str()))
+                throw runtime_error(gsv_error());
+        }
+    }
     explicit Engine(const string &dir) : ptr(gsv_create(dir.c_str()), gsv_destroy) {
         check(bool(ptr), gsv_error());
     }

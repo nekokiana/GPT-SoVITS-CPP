@@ -30,7 +30,7 @@ void webgpu(Ort::Env &env, Ort::SessionOptions &config, bool vulkan) {
     config.AppendExecutionProvider_V2(env, available, settings);
 }
 
-void tensorrt(Ort::SessionOptions &config, bool half, bool graph) {
+void tensorrt(Ort::SessionOptions &config, bool half, bool graph, const string &hash) {
     const auto &api = Ort::GetApi();
     OrtTensorRTProviderOptionsV2 *raw = nullptr;
     Ort::ThrowOnError(api.CreateTensorRTProviderOptions(&raw));
@@ -40,6 +40,13 @@ void tensorrt(Ort::SessionOptions &config, bool half, bool graph) {
     if (cache)
         require(fs::u8path(cache).is_absolute() && fs::is_directory(fs::u8path(cache)),
                 "GSV_TRT_CACHE must be an existing absolute directory");
+    string folder;
+    if (cache) {
+        auto path = fs::u8path(cache) / hash;
+        fs::create_directories(path);
+        folder = path.u8string();
+        cache = folder.c_str();
+    }
     const char *keys[] = {"trt_fp16_enable",        "trt_cuda_graph_enable",
                           "trt_max_workspace_size", "trt_builder_optimization_level",
                           "trt_min_subgraph_size",  "trt_engine_cache_enable",
@@ -77,10 +84,14 @@ Ort::Session &gsv_engine::session(const string &key) {
         auto config = opts.Clone();
         const string backend = optsJson.at("backend");
         // Keep the language frontend in system RAM on CUDA to leave room for the acoustic model.
-        const bool frontend = key == "g2pw" || key.rfind("bert-", 0) == 0 || key == "en-g2p";
+        const bool frontend = key == "g2pw" || key.rfind("bert-", 0) == 0 || key == "en-g2p" ||
+                              (optsJson["version"] == "v5turbo" &&
+                               (key == "hubert" || key == "reference" || key == "prompt" ||
+                                (optsJson["profile"] == "standard" &&
+                                 (key == "bridge" || key == "encoder" || key == "condition"))));
         if (backend == "tensorrt" && key.rfind("dit-group-", 0) == 0)
-            tensorrt(config, optsJson.at("profile") == "fp16",
-                     optsJson.at("cudaGraph").get<bool>());
+            tensorrt(config, optsJson.at("profile") == "fp16", optsJson.at("cudaGraph").get<bool>(),
+                     graphHashes.at(key));
         if (cudaBinding() && !frontend)
             cuda(config);
         else if (backend == "cuda" && !frontend)

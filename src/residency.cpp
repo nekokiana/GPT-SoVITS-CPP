@@ -3,8 +3,10 @@
 #include <picosha2.h>
 
 void gsv_engine::reset() noexcept {
-    sessions.clear();
+    releaseSessions();
     paths.clear();
+    graphHashes.clear();
+    loadedDefaults = nullptr;
     dicts.clear();
     string().swap(japanese);
     reference = {};
@@ -26,6 +28,9 @@ void gsv_engine::publish(const char *state) {
            {"created", sessionCreates},
            {"last", metrics}};
     lock_guard<mutex> guard(snapshotLock);
+    s["models"] = J::array();
+    for (const auto &entry : registry)
+        s["models"].push_back(entry.first);
     snapshot.swap(s);
 }
 int gsv_engine::groupEnd(int start, int stop) const {
@@ -48,10 +53,11 @@ static string digest(const fs::path &file) {
 }
 void gsv_engine::select(const J &settings, bool eager) {
     J model;
-    for (auto name : {"version", "backend", "profile", "cudaGraph", "lowMemory"})
+    for (auto name : {"modelId", "version", "backend", "profile", "cudaGraph", "lowMemory"})
         model[name] = settings.at(name);
     if (model != active) {
         reset();
+        root = registry.at(model.at("modelId").get<string>());
         active = model;
         optsJson = model;
         publish("loading");
@@ -80,11 +86,18 @@ void gsv_engine::select(const J &settings, bool eager) {
                             digest(path) == item.at("sha256"),
                         "Native graph verification failed");
                 paths[key] = path;
+                graphHashes[key] = item.at("sha256").get<string>();
             }
         }
     }
     if (eager) {
         publish("loading");
+        if (model["lowMemory"].get<bool>()) {
+            session("gpt");
+            explicitLoad = true;
+            publish("ready");
+            return;
+        }
         for (auto k : {"gpt", "encoder", "reference", "prompt", "hubert"})
             session(k);
         if (model["version"] == "v2ProPlus") {

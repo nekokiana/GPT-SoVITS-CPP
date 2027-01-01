@@ -62,12 +62,23 @@ struct Reference {
     I codes;
     F style, features, conditioning;
 };
+struct Capture;
 struct gsv_engine {
     fs::path root;
+    map<string, fs::path> registry;
+    vector<Voice> preset;
+    J loadedDefaults;
+    map<string, string> graphHashes;
     mutex lock;
     Ort::Env env{ORT_LOGGING_LEVEL_ERROR, "gsv"};
     Ort::SessionOptions opts;
     map<string, unique_ptr<Ort::Session>> sessions;
+    map<string, shared_ptr<Capture>> captures;
+    Map replay(const string &, const T &, const T &);
+    void releaseSessions() noexcept {
+        captures.clear();
+        sessions.clear();
+    }
     map<string, J> dicts;
     string japanese;
     string unpack(string);

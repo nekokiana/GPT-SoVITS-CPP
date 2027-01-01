@@ -291,7 +291,7 @@ F gsv_engine::infer(vector<Voice> &clips, bool &reused) {
         for (auto &s : lines)
             targets.push_back(process(s, o["targetLang"]));
     if (o["lowMemory"].get<bool>())
-        sessions.clear();
+        releaseSessions();
     if (referenceHit)
         prompt = saved.codes;
     else if (need) {
@@ -301,14 +301,14 @@ F gsv_engine::infer(vector<Voice> &clips, bool &reused) {
         auto ssl = run("hubert", {{"pcm", &input}}).at("ssl");
         prompt = run("prompt", {{"ssl", &ssl}}).at("codes").i();
         if (o["lowMemory"].get<bool>())
-            sessions.clear();
+            releaseSessions();
     }
     for (auto &t : targets) {
         job.phones.push_back(t.phones);
         job.codes.push_back(generate(*this, ref, t, prompt, rng));
     }
     if (o["lowMemory"].get<bool>())
-        sessions.clear();
+        releaseSessions();
     F bank(pro ? 80 * 256 : 100 * 641);
     ifstream file(paths.at("filters"), ios::binary);
     require(bool(file.read((char *)bank.data(), bank.size() * 4)), "Missing filter coefficients");
@@ -334,7 +334,7 @@ F gsv_engine::infer(vector<Voice> &clips, bool &reused) {
                 style[k] += v[k] / (clips.size() - begin);
         }
     if (o["lowMemory"].get<bool>())
-        sessions.clear();
+        releaseSessions();
     T ge = tensor(style, style.size());
     F reference, conditioning;
     int count = 0;

@@ -9,7 +9,7 @@ static int failure(const char *msg) noexcept {
     return -1;
 }
 static const string defaults =
-    R"({"version":"v2ProPlus","backend":"auto","lowMemory":false,"profile":"standard","cudaGraph":false,"prompt":"","text":"","promptLang":"all_zh","targetLang":"all_zh","refFree":false,"speed":1,"pause":0.3,"topK":15,"topP":1,"temperature":1,"repetition":1.35,"seed":-1,"freeze":false,"steps":4,"cfg":0,"useG2pw":true,"ditCache":"off","ditFront":-1,"ditThreshold":0.02,"ditWarmup":8,"ditDownsample":4})";
+    R"({"modelId":"default","version":"v2ProPlus","backend":"auto","lowMemory":false,"profile":"standard","cudaGraph":false,"prompt":"","text":"","promptLang":"all_zh","targetLang":"all_zh","refFree":false,"speed":1,"pause":0.3,"topK":15,"topP":1,"temperature":1,"repetition":1.35,"seed":-1,"freeze":false,"steps":4,"cfg":0,"useG2pw":true,"ditCache":"off","ditFront":-1,"ditThreshold":0.02,"ditWarmup":8,"ditDownsample":4})";
 static J options(const char *raw, size_t count, const J &inherit = nullptr) {
     J o = J::parse(defaults), input = J::parse(raw);
     if (inherit.is_object())
@@ -51,8 +51,7 @@ static J options(const char *raw, size_t count, const J &inherit = nullptr) {
             "TensorRT requires a native DiT profile");
     require(!o["cudaGraph"].get<bool>() || o["backend"] == "tensorrt",
             "CUDA Graph requires TensorRT");
-    if (!count)
-        return o;
+
     for (auto k : {"promptLang", "targetLang"})
         choice(k, {"all_zh", "zh", "en", "all_ja", "ja", "all_yue", "yue", "all_ko", "ko", "auto",
                    "auto_yue"});
@@ -61,6 +60,8 @@ static J options(const char *raw, size_t count, const J &inherit = nullptr) {
         require(s.size() <= 16384, "Text too long");
         return s.find_first_not_of(" \t\r\n") != string::npos;
     };
+    if (!count)
+        return o;
     require(present("text"), "Empty text");
     bool prompt = present("prompt");
     if (o["version"] == "v5turbo")
@@ -72,6 +73,7 @@ static J options(const char *raw, size_t count, const J &inherit = nullptr) {
 }
 gsv_engine::gsv_engine(const char *dir) : root(fs::absolute(fs::u8path(dir))) {
     require(fs::is_regular_file(root / "gpt/manifest.json"), "Missing gpt/manifest.json");
+    registry.emplace("default", root);
     env.DisableTelemetryEvents();
     opts.SetIntraOpNumThreads(max(1u, min(4u, thread::hardware_concurrency())));
     opts.AddConfigEntry("session.intra_op.allow_spinning", "0");
@@ -140,6 +142,8 @@ string gsv_engine::unpack(string key) {
 Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
     checkpoint();
     ++calls;
+    if (optsJson.at("cudaGraph").get<bool>() && key.rfind("dit-group-", 0) == 0)
+        return replay(key, *inputs.at("x"), *inputs.at("step"));
     auto *s = &session(key);
     const bool bind = cudaBinding() && (key == "gpt" || key.rfind("dit-", 0) == 0 ||
                                         key == "cache-sub" || key == "cache-diff");
@@ -262,18 +266,48 @@ template <class Fn> int checked(gsv_engine *e, Fn fn) noexcept {
     }
 }
 } // namespace
+int gsv_register_model(gsv_engine *e, const char *id, const char *path) {
+    return checked(e, [&](bool &) {
+        require(id && *id && strlen(id) <= 96 && path && *path, "Invalid model registration");
+        const auto folder = fs::absolute(fs::u8path(path));
+        require(fs::is_regular_file(folder / "gpt/manifest.json"), "Missing gpt/manifest.json");
+        require(e->registry.emplace(id, folder).second, "Duplicate model ID");
+        e->publish(e->active.is_null() ? "empty" : "ready");
+    });
+}
+static vector<Voice> decode(const gsv_bytes *clips, size_t n) {
+    require(n <= 17 && (!n || clips), "Invalid clips");
+    vector<Voice> voices;
+    size_t total = 0;
+    for (size_t i = 0; i < n; i++) {
+        require(clips[i].size <= 64 * 1024 * 1024 - total, "Reference clips exceed 64 MiB");
+        total += clips[i].size;
+        voices.push_back(readWav(clips[i]));
+    }
+    return voices;
+}
+int gsv_set_reference(gsv_engine *e, const gsv_bytes *clips, size_t n) {
+    return checked(e, [&](bool &) {
+        auto voices = decode(clips, n);
+        e->preset = std::move(voices);
+        e->reference = {};
+    });
+}
 int gsv_load(gsv_engine *e, const char *json) {
     return checked(e, [&](bool &touched) {
         require(json, "Missing model options");
         auto settings = options(json, 0);
+        require(e->registry.count(settings.at("modelId").get<string>()), "Unknown modelId");
         touched = true;
         e->select(settings, true);
+        e->loadedDefaults = J::parse(json);
     });
 }
 int gsv_unload(gsv_engine *e) {
     return checked(e, [&](bool &touched) {
         touched = true;
         e->reset();
+        e->preset.clear();
         e->publish("empty");
     });
 }
@@ -291,7 +325,7 @@ const char *gsv_status(gsv_engine *e) {
             info = e->snapshot;
         }
         if (info.is_null())
-            info = {{"state", "empty"}, {"sessions", 0}};
+            info = {{"state", "empty"}, {"sessions", 0}, {"models", J::array({"default"})}};
         info["calls"] = e->calls.load();
         info["device"] = resources();
         result = info.dump(-1, ' ', false, J::error_handler_t::replace);
@@ -310,11 +344,17 @@ int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size
     return checked(e, [&](bool &touched) {
         using Clock = chrono::steady_clock;
         auto start = Clock::now();
-        require(json && clips && out && n >= 1 && n <= 17, "Invalid arguments");
-        auto settings = options(json, n, e->explicitLoad ? e->active : J(nullptr));
-        vector<Voice> voices;
-        for (size_t i = 0; i < n; ++i)
-            voices.push_back(readWav(clips[i]));
+        require(json && out && (n || (!clips && !e->preset.empty())),
+                "Missing reference or invalid arguments");
+        J inherit = e->loadedDefaults;
+        if (e->active.is_object()) {
+            if (!inherit.is_object())
+                inherit = J::object();
+            inherit.update(e->active);
+        }
+        auto settings = options(json, n ? n : e->preset.size(), inherit);
+        require(e->registry.count(settings.at("modelId").get<string>()), "Unknown modelId");
+        auto voices = n ? decode(clips, n) : e->preset;
         touched = true;
         e->select(settings, false);
         e->optsJson = std::move(settings);
@@ -336,7 +376,7 @@ int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size
                       {"referenceHit", e->referenceHit}, {"cacheHits", e->hits},
                       {"evaluations", e->total},         {"seed", o["seed"]}};
         if (o["lowMemory"].get<bool>())
-            e->sessions.clear();
+            e->releaseSessions();
         e->publish("ready");
         *out = {{p.release(), data.size()}, rate,    o["seed"].get<uint32_t>(),
                 uint32_t(reused),           e->hits, e->total};
