@@ -254,6 +254,7 @@ template <class Fn> int checked(gsv_engine *e, Fn fn) noexcept {
         lock_guard<mutex> guard(e->lock);
         e->cancelled = false;
         e->calls = 0;
+        e->progress = 0;
         bool touched = false;
         try {
             fn(touched);
@@ -340,6 +341,7 @@ const char *gsv_status(gsv_engine *e) {
         if (info.is_null())
             info = {{"state", "empty"}, {"sessions", 0}, {"models", J::array({"default"})}};
         info["calls"] = e->calls.load();
+        info["progress"] = e->progress.load();
         info["device"] = resources();
         result = info.dump(-1, ' ', false, J::error_handler_t::replace);
         return result.c_str();
@@ -373,6 +375,7 @@ int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size
         e->optsJson = std::move(settings);
         auto &o = e->optsJson;
         e->guardMemory();
+        e->progress = 4;
         e->publish("running");
         bool reused = false;
         e->hits = e->total = 0;
@@ -384,12 +387,18 @@ int gsv_synthesize(gsv_engine *e, const char *json, const gsv_bytes *clips, size
         memcpy(p.get(), data.data(), data.size());
         double seconds = chrono::duration<double>(Clock::now() - start).count();
         double length = double(audio.size()) / rate;
-        e->metrics = {{"latencyMs", seconds * 1000},     {"audioSeconds", length},
-                      {"rtf", seconds / length},         {"speed", length / seconds},
-                      {"referenceHit", e->referenceHit}, {"cacheHits", e->hits},
-                      {"evaluations", e->total},         {"seed", o["seed"]}};
+        e->metrics = {{"latencyMs", seconds * 1000},
+                      {"audioSeconds", length},
+                      {"rtf", seconds / length},
+                      {"speed", length / seconds},
+                      {"steps", o["version"] == "v5turbo" ? o["steps"] : J(nullptr)},
+                      {"referenceHit", e->referenceHit},
+                      {"cacheHits", e->hits},
+                      {"evaluations", e->total},
+                      {"seed", o["seed"]}};
         if (o["lowMemory"].get<bool>())
             e->releaseSessions();
+        e->progress = 100;
         e->publish("ready");
         *out = {{p.release(), data.size()}, rate,    o["seed"].get<uint32_t>(),
                 uint32_t(reused),           e->hits, e->total};

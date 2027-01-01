@@ -22,6 +22,7 @@ parser.add_argument('wav', type=Path)
 parser.add_argument('transcript')
 parser.add_argument('--backend', default='cpu')
 parser.add_argument('--profile', default='standard')
+parser.add_argument('--steps', type=int, default=4)
 parser.add_argument('--graph', action='store_true')
 parser.add_argument('--version', default='v5turbo')
 parser.add_argument('--runs', type=int, default=2)
@@ -30,6 +31,8 @@ lib = c.CDLL(args.library)
 handle = c.c_void_p
 for name, ret, params in [
     ('create',handle,[c.c_char_p]), ('error',c.c_char_p,[]), ('load',c.c_int,[handle,c.c_char_p]),
+    ('register_model',c.c_int,[handle,c.c_char_p,c.c_char_p]),
+    ('set_reference',c.c_int,[handle,c.POINTER(Bytes),c.c_size_t]),
     ('status',c.c_char_p,[handle]), ('unload',c.c_int,[handle]), ('destroy',None,[handle]),
     ('release',None,[c.POINTER(Result)]),
     ('synthesize',c.c_int,[handle,c.c_char_p,c.POINTER(Bytes),c.c_size_t,c.POINTER(Result)])]:
@@ -38,7 +41,8 @@ for name, ret, params in [
 
 engine = lib.gsv_create(args.models.encode())
 assert engine, lib.gsv_error()
-model = json.dumps(dict(version=args.version, backend=args.backend, profile=args.profile,
+assert not lib.gsv_register_model(engine, b"test", args.models.encode())
+model = json.dumps(dict(modelId="test", steps=args.steps, version=args.version, backend=args.backend, profile=args.profile,
                         cudaGraph=args.graph)).encode()
 raw = args.wav.read_bytes()
 buf = c.create_string_buffer(raw)
@@ -52,7 +56,7 @@ def status():
 def run(**changes):
     result = Result()
     job = dict(prompt=args.transcript, promptLang='en', text='你好，今天天气很好。', seed=5213)
-    rc = lib.gsv_synthesize(engine, json.dumps(job | changes).encode(), c.byref(clip), 1, c.byref(result))
+    rc = lib.gsv_synthesize(engine, json.dumps(job | changes).encode(), None, 0, c.byref(result))
     if rc:
         raise RuntimeError(lib.gsv_error().decode())
     try:
@@ -68,16 +72,23 @@ def run(**changes):
 
 
 try:
+    assert not lib.gsv_set_reference(engine, c.byref(clip), 1)
+    del clip, buf, raw
     start = time.perf_counter()
     assert lib.gsv_load(engine, model) == 0, lib.gsv_error()
     loaded = status()
+    assert loaded['model']['modelId'] == 'test'
     print("loaded", loaded['model'], round(time.perf_counter()-start, 3), loaded['sessions'], flush=True)
     assert not lib.gsv_load(engine, model) and status()['created'] == loaded['created']
     first = run()
+    assert first['progress'] == 100
+    assert first['last']['steps'] == (args.steps if args.version=='v5turbo' else None)
     for _ in range(args.runs-1):
         warm = run()
         assert warm['last']['referenceHit'] and warm['created'] == first['created']
     assert lib.gsv_load(engine, b'{"version":"invalid"}') and status()['sessions'] == first['sessions']
+    assert not lib.gsv_load(engine, b'{"version":"v2ProPlus"}')
+    assert status()['model']['modelId'] == 'default'
     assert not lib.gsv_unload(engine) and not status()['sessions']
     if os.name == 'posix':
         os.environ['GSV_MAX_RSS_MIB'] = '1'

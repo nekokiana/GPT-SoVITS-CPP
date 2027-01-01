@@ -90,7 +90,7 @@ struct gsv_engine {
     mutex snapshotLock;
     J snapshot;
     atomic<bool> cancelled{false};
-    atomic<unsigned> calls{0};
+    atomic<unsigned> calls{0}, progress{0};
     bool referenceHit = false, reclaim = false;
     size_t sessionCreates = 0;
     void guardMemory(uint64_t bytes = 0) const;

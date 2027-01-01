@@ -75,7 +75,10 @@ async function refresh(init=false){
    $('modelId').replaceChildren(...s.models.map(id=>new Option(id,id)))
    if(m)fill(m)
   }
-  if(busy&&s.state==='running')message('推理中 · 已执行 '+s.calls+' 次计算图')
+  if(busy&&s.state==='running'){
+   $('progress').value=Math.max($('progress').value,s.progress/100)
+   message('合成总进度约 '+Math.round($('progress').value*100)+'% · 已执行 '+s.calls+' 次计算图')
+  }
  }catch(e){$('online').textContent='连接中断'}finally{reading=false}
 }
 function pieces(text, marks, protectDecimal = false) {
@@ -177,7 +180,8 @@ async function perform(action){
  if(busy||recorder||!defaults.version)return
  setBusy(true)
  stopped=false
- $('progress').removeAttribute('value')
+ if(action==='generate')$('progress').value=0
+ else $('progress').removeAttribute('value')
  message(action==='generate'?'准备参考音频…':action==='load'?'加载模型…':'卸载模型…')
  try{
   if(action==='generate'){
@@ -253,6 +257,6 @@ async function init(){
  defaults=await (await request('/defaults')).json()
  fill(defaults)
  await refresh(true)
- setInterval(()=>refresh(),1000)
+ setInterval(()=>refresh(),600)
 }
 init().catch(e=>message(e.message,true))

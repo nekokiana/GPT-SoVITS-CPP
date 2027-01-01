@@ -65,6 +65,8 @@ I generate(gsv_engine &e, const Features &ref, const Features &target, const I &
     ids.insert(ids.end(), target.phones.begin(), target.phones.end());
     int text = ids.size(), n = text + prompt.size();
     require(text <= 4000 && n <= 4400, "Too many phones");
+    // Prefill materializes a square mask, attention and a 24-layer KV cache.
+    e.guardMemory(4ULL * n * (17ULL * (n + 1) + 24 * 2 * 512));
     I positions(n);
     iota(positions.begin(), positions.begin() + text, 0);
     iota(positions.begin() + text, positions.end(), 4000);
@@ -214,8 +216,10 @@ struct Branch {
         return e.run("dit-head", {{"x", &mid}, {"step", &step}}).at("out").f();
     }
 };
-F diffuse(gsv_engine &e, F features, const F &prompt, Random &rng) {
+F diffuse(gsv_engine &e, F features, const F &prompt, Random &rng, double startProgress,
+          double weight) {
     int n = features.size() / 512, ref = prompt.size() / 100, steps = e.optsJson["steps"];
+    e.guardMemory(4ULL * n * (16ULL * n + 4096));
     double cfg = e.optsJson["cfg"];
     T feat = tensor(std::move(features), 512),
       m = tensor(join(prompt, F((n - ref) * 100), 100), 100);
@@ -232,6 +236,7 @@ F diffuse(gsv_engine &e, F features, const F &prompt, Random &rng) {
         if (cfg > 0)
             neg = negative.velocity(x, i);
         e.reclaim = false;
+        e.progress = unsigned(startProgress + weight * (i + 1) / steps);
         require(v.size() == x.f().size() && (!cfg || v.size() == neg.size()), "Bad velocity");
         for (int c = 0; c < 100; c++)
             for (int j = c * n + ref; j < (c + 1) * n; j++)
@@ -308,12 +313,15 @@ F gsv_engine::infer(vector<Voice> &clips, bool &reused) {
         if (o["lowMemory"].get<bool>())
             releaseSessions();
     }
+    progress = 13;
     for (auto &t : targets) {
         job.phones.push_back(t.phones);
         job.codes.push_back(generate(*this, ref, t, prompt, rng));
+        progress = 13 + 32 * job.codes.size() / targets.size();
     }
     if (o["lowMemory"].get<bool>())
         releaseSessions();
+    progress = 45;
     F bank(pro ? 80 * 256 : 100 * 641);
     ifstream file(paths.at("filters"), ios::binary);
     require(bool(file.read((char *)bank.data(), bank.size() * 4)), "Missing filter coefficients");
@@ -361,13 +369,17 @@ F gsv_engine::infer(vector<Voice> &clips, bool &reused) {
     for (size_t i = 0; i < lines.size(); i++) {
         checkpoint();
         guardMemory();
+        double base = 50. + 48. * i / lines.size();
+        progress = unsigned(base);
         F x = encode(*this, job.codes.at(i), job.phones.at(i), ge, o["speed"], pro);
         if (!pro) {
             F features = reference, m = conditioning, all;
             int chunk = min(640, 1000 - count), n = x.size() / 512;
             for (int start = 0; start < n; start += chunk) {
                 auto section = columns(x, 512, start, min(chunk, n - start));
-                auto next = diffuse(*this, join(features, section, 512), m, rng);
+                double scale = 40. / (n * lines.size());
+                auto next = diffuse(*this, join(features, section, 512), m, rng,
+                                    base + scale * start, scale * min(chunk, n - start));
                 all = join(all, next, 100);
                 features = rolling(reference, section, 512);
                 m = rolling(conditioning, next, 100);
@@ -388,6 +400,7 @@ F gsv_engine::infer(vector<Voice> &clips, bool &reused) {
         out.resize(out.size() + lround((pro ? 32000 : 48000) * pause));
         require(out.size() < 64000000, "Audio too long");
     }
+    progress = 98;
     history = std::move(job);
     return out;
 }

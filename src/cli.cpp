@@ -54,8 +54,14 @@ static void synth(Engine &e, Json o, fs::path base, bool overwrite) {
     Args clips = {loadFile(resolve(o.at("reference")))};
     if (o.contains("extra")) {
         check(o["extra"].is_array() && o["extra"].size() <= 16, "Expected up to 16 extra clips");
-        for (auto &p : o["extra"])
-            clips.push_back(loadFile(resolve(p)));
+        size_t total = clips.front().size();
+        for (auto &p : o["extra"]) {
+            auto path = resolve(p);
+            check(fs::file_size(path) <= 64 * 1024 * 1024 - total, "Reference clips exceed 64 MiB");
+            clips.push_back(loadFile(path));
+            total += clips.back().size();
+            check(total <= 64 * 1024 * 1024, "Reference clips exceed 64 MiB");
+        }
     }
     for (string k : {"reference", "extra", "output"})
         o.erase(k);
@@ -120,7 +126,9 @@ static int execute(const Args &args) {
     int errors = 0;
     for (size_t i = 1; i < rows.size(); i++)
         try {
-            auto job = o;
+            // A CSV record inherits CLI options, never the previous row's model.
+            auto job = Json::parse(gsv_defaults());
+            job.update(o);
             check(rows[i].size() == rows[0].size(), "Column count mismatch");
             for (size_t j = 0; j < rows[i].size(); j++)
                 if (!rows[i][j].empty())

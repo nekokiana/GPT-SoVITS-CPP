@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory() as temp:
 with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
-server = subprocess.Popen([bin_dir / ("gsv-server" + suffix), "--models", models, "--port", str(port)])
+server = subprocess.Popen([bin_dir / ("gsv-server" + suffix), "--models", models, "--port", str(port), "--model-dir", "voice="+str(models)])
 try:
     def request(method, path, body=None, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=600)
@@ -65,6 +65,14 @@ try:
             break
         except ConnectionRefusedError:
             time.sleep(0.1)
+    client = {"X-GSV-Client":"1"}
+    assert b"/app.js" in request("GET","/")[2]
+    assert request("GET","/status")[0] == 403
+    assert request("POST","/model/load", b"{}", client|{"Origin":"https://example.com"})[0] == 403
+    assert request("POST","/model/load", b'{"modelId":"missing"}', client)[0] == 400
+    def status_info():
+        return json.loads(request("GET","/status",None,client)[2])
+    assert status_info()["models"] == ["default","voice"]
     defaults = json.loads(request("GET", "/defaults")[2])
     assert request("POST", "/synthesize")[0] == 403
     opts = dict(defaults, text="你好，今天天气很好。", version="v5turbo", seed=5213, steps=8,
@@ -79,10 +87,18 @@ try:
         return start.encode() + source.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
     for invalid in ({"steps": 3}, {"prompt": ""}, {"unknown": True}, {"useG2pw": 0}):
         assert request("POST", "/synthesize", body(opts | invalid), headers)[0] == 400
+    opts["modelId"]="voice"
+    assert request("POST","/model/load", json.dumps({"modelId":"voice","version":"v5turbo"}), client)[0]==200
+    assert status_info()["model"]["modelId"]=="voice"
     status, response_headers, wav = request("POST", "/synthesize", body(opts), headers)
     assert status == 200 and response_headers["X-Seed"] == "5213", wav[:250]
     inspect(wav, 48000)
+    assert status_info()["last"]["latencyMs"]>0 and status_info()["last"]["steps"] == 8
+    assert request("POST","/model/unload",b"",client)[0] == 200
+    assert status_info()["sessions"]==0
     print("HTTP defaults, validation, v5turbo and WAV passed")
 finally:
     server.terminate()
     server.wait(timeout=10)
+    if sys.platform.startswith("linux"):
+        assert server.returncode == 0

@@ -14,6 +14,7 @@ void gsv_engine::reset() noexcept {
     active = nullptr;
     metrics = nullptr;
     optsJson = nullptr;
+    progress = 0;
     reclaim = false;
     referenceHit = false;
 }

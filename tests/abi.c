@@ -10,6 +10,10 @@ int main(void) {
         return 3;
     gsv_release(&result);
     gsv_release(&result);
+    gsv_cancel(NULL);
+    if (!gsv_load(NULL, "{}") || !gsv_unload(NULL) || gsv_status(NULL) ||
+        !gsv_register_model(NULL, "test", ".") || !gsv_set_reference(NULL, NULL, 0))
+        return 4;
     gsv_destroy(NULL);
     return 0;
 }

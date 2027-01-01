@@ -2,6 +2,16 @@
 #include "page.hpp"
 #include <httplib.h>
 #include <mutex>
+#if defined(__linux__)
+#include <atomic>
+#include <csignal>
+#include <thread>
+namespace {
+std::atomic<bool> stopping{false};
+static_assert(std::atomic<bool>::is_always_lock_free);
+void shutdownRequested(int) { stopping.store(true); }
+} // namespace
+#endif
 static int execute(const Args &args) {
     Args directories;
     string models = "models";
@@ -137,6 +147,34 @@ static int execute(const Args &args) {
         }
     });
     cout << "Listening on http://127.0.0.1:" << port << "/" << endl;
+#if defined(__linux__)
+    // Signal handlers only set a flag. The controller cancels inference and
+    // closes the listener. httplib then joins workers before core destruction.
+    std::signal(SIGINT, shutdownRequested);
+    std::signal(SIGTERM, shutdownRequested);
+    std::atomic<bool> done{false};
+    std::thread control([&] {
+        while (!done.load()) {
+            if (stopping && server.is_running()) {
+                cerr << "[gsv-server] Stopping" << endl;
+                gsv_cancel(engine.ptr.get());
+                server.stop();
+                break;
+            }
+            this_thread::sleep_for(chrono::milliseconds(100));
+        }
+    });
+    try {
+        check(server.listen("127.0.0.1", port), "Server failed");
+    } catch (...) {
+        done = true;
+        control.join();
+        throw;
+    }
+    done = true;
+    control.join();
+#else
     check(server.listen("127.0.0.1", port), "Server failed");
+#endif
     return 0;
 }
