@@ -91,7 +91,7 @@ struct gsv_engine {
     J snapshot;
     atomic<bool> cancelled{false};
     atomic<unsigned> calls{0};
-    bool referenceHit = false, explicitLoad = false;
+    bool referenceHit = false, reclaim = false;
     size_t sessionCreates = 0;
     void guardMemory(uint64_t bytes = 0) const;
     void reset() noexcept;

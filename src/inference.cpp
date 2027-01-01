@@ -86,9 +86,11 @@ I generate(gsv_engine &e, const Features &ref, const Features &target, const I &
                      -10000);
         }
         T m(std::move(mask), {rows, cols});
+        e.reclaim = step > 0 && step % 24 == 0;
         auto out = e.run(
             "gpt",
             {{"ids", &input}, {"positions", &pos}, {"bert", &bert}, {"mask", &m}, {"past", &past}});
+        e.reclaim = false;
         int t = rng.sample(out.at("logits").f(), seen, step, e.optsJson);
         if (t == 1024)
             break;
@@ -223,10 +225,13 @@ F diffuse(gsv_engine &e, F features, const F &prompt, Random &rng) {
     for (int c = 0; c < 100; c++)
         fill_n(x.f().begin() + c * n, ref, 0);
     for (int i = 0; i < steps; i++) {
+        // The split model owns 22 CUDA arenas. Shrink unused blocks after the last pass.
+        e.reclaim = i + 1 == steps && e.optsJson["profile"] == "standard";
         auto v = positive.velocity(x, i);
         F neg;
         if (cfg > 0)
             neg = negative.velocity(x, i);
+        e.reclaim = false;
         require(v.size() == x.f().size() && (!cfg || v.size() == neg.size()), "Bad velocity");
         for (int c = 0; c < 100; c++)
             for (int j = c * n + ref; j < (c + 1) * n; j++)

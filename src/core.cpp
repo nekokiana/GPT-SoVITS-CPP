@@ -60,8 +60,11 @@ static J options(const char *raw, size_t count, const J &inherit = nullptr) {
         require(s.size() <= 16384, "Text too long");
         return s.find_first_not_of(" \t\r\n") != string::npos;
     };
-    if (!count)
+    if (!count) {
+        present("text");
+        present("prompt");
         return o;
+    }
     require(present("text"), "Empty text");
     bool prompt = present("prompt");
     if (o["version"] == "v5turbo")
@@ -142,6 +145,8 @@ string gsv_engine::unpack(string key) {
 Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
     checkpoint();
     ++calls;
+    if (calls.load() % 128 == 0 && !reclaim && key == "gpt")
+        guardMemory();
     if (optsJson.at("cudaGraph").get<bool>() && key.rfind("dit-group-", 0) == 0)
         return replay(key, *inputs.at("x"), *inputs.at("step"));
     auto *s = &session(key);
@@ -189,7 +194,10 @@ Map gsv_engine::run(const string &key, const map<string, const T *> &inputs) {
                 key == "dit-head" || !strcmp(output, "logits") || !strcmp(output, "drift");
             binding.BindOutput(output, host ? mem : gpu);
         }
-        s->Run(Ort::RunOptions{nullptr}, binding);
+        Ort::RunOptions run;
+        if (reclaim)
+            run.AddConfigEntry("memory.enable_memory_arena_shrinkage", "gpu:0");
+        s->Run(run, binding);
         values = binding.GetOutputValues();
     } else {
         values = s->Run(Ort::RunOptions{nullptr}, names.data(), args.data(), args.size(),
@@ -255,6 +263,11 @@ template <class Fn> int checked(gsv_engine *e, Fn fn) noexcept {
             // Validation errors are handled before changing the resident model.
             if (touched) {
                 e->reset();
+                e->preset.clear();
+                {
+                    lock_guard<mutex> guard(e->snapshotLock);
+                    e->snapshot = nullptr;
+                }
                 e->publish("empty");
             }
             throw;

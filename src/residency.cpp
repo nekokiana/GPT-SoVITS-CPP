@@ -14,7 +14,7 @@ void gsv_engine::reset() noexcept {
     active = nullptr;
     metrics = nullptr;
     optsJson = nullptr;
-    explicitLoad = false;
+    reclaim = false;
     referenceHit = false;
 }
 void gsv_engine::checkpoint() const {
@@ -94,7 +94,6 @@ void gsv_engine::select(const J &settings, bool eager) {
         publish("loading");
         if (model["lowMemory"].get<bool>()) {
             session("gpt");
-            explicitLoad = true;
             publish("ready");
             return;
         }
@@ -112,7 +111,6 @@ void gsv_engine::select(const J &settings, bool eager) {
                 k = next;
             }
         }
-        explicitLoad = true;
         publish("ready");
     }
 }
