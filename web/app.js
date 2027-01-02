@@ -28,7 +28,12 @@ function adjust(){
  $('extra').disabled=v5
  for(const el of document.querySelectorAll('#diffusion input,#diffusion select'))el.disabled=!v5
  for(const el of document.querySelectorAll('#cache input,#cache select'))el.disabled=!v5||+$('steps').value<16
- $('modeNote').textContent=$('lowMemory').checked?'按阶段释放会话，以降低内存占用。':$('profile').value==='standard'?'首次合成自动加载，切换模型时释放旧会话。':'需要共享转换器生成的融合图。首次构建引擎可能耗时较长。'
+ const notes=[]
+ if($('lowMemory').checked)notes.push('按阶段释放会话，以降低内存占用。')
+ if(trt||$('backend').value==='cuda')notes.push('CUDA 13 版需另装 NVIDIA 驱动、CUDA 13 和 cuDNN 9。')
+ if(trt)notes.push('还需 TensorRT 10，首次构建引擎可能耗时较长。')
+ if($('profile').value!=='standard')notes.push('原版融合图可用 gsv-download --version v5turbo --native '+$('profile').value+' 补齐。专用模型需单独转换。')
+ $('modeNote').textContent=notes.join('')||'首次合成自动加载，切换模型时释放旧会话。'
 }
 function fill(values){
  for(const [id,v] of Object.entries(values)){

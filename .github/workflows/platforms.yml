@@ -24,8 +24,14 @@ env:
   PROMPT: Hello everyone. It is a beautiful day to go for a walk in the park.
 jobs:
   linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [cpu, gpu]
     env:
       ORT: 1.32.0
+      GPU_PACKAGE: ${{ matrix.flavor == 'gpu' && 'ON' || 'OFF' }}
+      PACKAGE: linux-x64${{ matrix.flavor == 'gpu' && '-gpu-cuda13' || '' }}
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'linux'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -37,19 +43,24 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libcurl4-openssl-dev zlib1g-dev
-          curl -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v$ORT/onnxruntime-linux-x64-$ORT.tgz" | tar xz
-          sdk="$PWD/onnxruntime-linux-x64-$ORT"
-          cmake -S . -B build -DORT_ROOT="$sdk" -DCMAKE_BUILD_TYPE=Release
+          python3 .github/scripts/desktop_ort.py fetch "${{ matrix.flavor }}"
+          sdk="$PWD/ort"
+          cmake -S . -B build -DORT_ROOT="$sdk" -DGSV_GPU_PACKAGE="$GPU_PACKAGE" -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j 3
           ctest --test-dir build --output-on-failure
           cmake --install build --prefix dist
-          tar czf linux-core.tar.gz -C dist .
+          if [[ "$GPU_PACKAGE" == OFF ]]; then
+            tar czf linux-core.tar.gz -C dist .
+          else
+            cp -a "$sdk"/lib/libonnxruntime_providers_{shared,cuda,tensorrt}.so dist/lib/
+          fi
           cp -a "$sdk"/lib/libonnxruntime.so* dist/lib/
           mkdir -p dist/share/onnxruntime
           cp "$sdk"/{LICENSE*,ThirdPartyNotices*} dist/share/onnxruntime/
-          dist/bin/gsv-cli --help
           cp -r README.md docs examples dist/
-          tar czf linux-x64.tar.gz -C dist .
+          python3 .github/scripts/desktop_ort.py check "${{ matrix.flavor }}"
+          python3 tests/native_download.py dist/bin/gsv-download
+          tar czf "$PACKAGE.tar.gz" -C dist .
       - name: CPU synthesis
         if: inputs.speech || startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -57,17 +68,25 @@ jobs:
           sudo apt-get install -y espeak-ng
           espeak-ng -s 145 -w ref.wav "$PROMPT"
           python3 tests/platform_models.py
+          if [[ "$GPU_PACKAGE" == ON ]]; then
+            dist/bin/gsv-download --models models --version v5turbo
+            dist/bin/gsv-download --models models --version v5turbo --verify
+          fi
           python3 tests/desktop.py dist/bin models ref.wav "$PROMPT"
           python3 tests/direct.py dist/lib/libgsv.so models ref.wav "$PROMPT"
           python3 tests/residency.py dist/lib/libgsv.so models ref.wav "$PROMPT" --version v2ProPlus --recovery
       - uses: actions/upload-artifact@v4
+        if: matrix.flavor == 'cpu'
         with:
           name: linux-core
           path: linux-core.tar.gz
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-x64
-          path: linux-x64.tar.gz
+          name: ${{ env.PACKAGE }}
+          path: ${{ env.PACKAGE }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
   apple:
     if: (github.event_name == 'push' && github.ref != 'refs/heads/dev') || github.event_name == 'pull_request' || inputs.target == 'all' || inputs.target == 'apple' || inputs.target == 'apple-intel' || inputs.target == 'mobile'
     runs-on: ${{ inputs.target == 'apple-intel' && 'macos-15-intel' || 'macos-15' }}
@@ -220,8 +239,14 @@ jobs:
         if: failure()
         run: tail -50 emulator.log || true
   windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [cpu, gpu]
     env:
       ORT: 1.32.0
+      GPU_PACKAGE: ${{ matrix.flavor == 'gpu' && 'ON' || 'OFF' }}
+      PACKAGE: windows-x64${{ matrix.flavor == 'gpu' && '-gpu-cuda13' || '' }}
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'windows'
     runs-on: windows-2022
     timeout-minutes: 45
@@ -236,10 +261,10 @@ jobs:
           $root = $env:VCPKG_INSTALLATION_ROOT
           vcpkg install 'curl:x64-windows' zlib:x64-windows
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          curl.exe -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v$env:ORT/onnxruntime-win-x64-$env:ORT.zip" -o ort.zip
-          Expand-Archive ort.zip -DestinationPath .
-          $ort = "$pwd/onnxruntime-win-x64-$env:ORT"
-          cmake -S . -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$root/scripts/buildsystems/vcpkg.cmake" "-DORT_ROOT=$ort"
+          python .github/scripts/desktop_ort.py fetch "${{ matrix.flavor }}"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $ort = "$pwd/ort"
+          cmake -S . -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$root/scripts/buildsystems/vcpkg.cmake" "-DORT_ROOT=$ort" "-DGSV_GPU_PACKAGE=$env:GPU_PACKAGE"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build --config Release --parallel 3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -249,11 +274,11 @@ jobs:
           cmake --install build --config Release --prefix dist
           Copy-Item build/Release/*.dll dist/bin/ -Force
           if (!(Test-Path dist/lib/gsv.lib)) { throw 'Missing import library' }
-          foreach ($tool in 'cli','download','server') {
-            & "dist/bin/gsv-$tool.exe" --help
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
+          python .github/scripts/desktop_ort.py check "${{ matrix.flavor }}"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -c "import ctypes; lib=ctypes.CDLL('dist/bin/gsv.dll'); assert lib.gsv_abi_version()==1; print([getattr(lib,'gsv_'+n).__name__ for n in 'create destroy synthesize release defaults error'.split()])"
+      - name: Check native model verification offline
+        run: python tests/native_download.py dist/bin/gsv-download.exe
       - name: Check explicit Windows provider failures and Vulkan loader lifetime
         run: python tests/windows_providers.py dist/bin/gsv.dll
       - name: Prepare local reference and verified public models
@@ -270,6 +295,10 @@ jobs:
       - name: Windows CLI, CSV, HTTP and DLL synthesis
         if: inputs.speech || startsWith(github.ref, 'refs/tags/v')
         run: |
+          if ($env:GPU_PACKAGE -eq 'ON') {
+            dist/bin/gsv-download.exe --models models --version v5turbo
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           dist/bin/gsv-download.exe --models models --verify
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/desktop.py dist/bin models ref.wav "$env:PROMPT"
@@ -278,7 +307,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/residency.py dist/bin/gsv.dll models ref.wav "$env:PROMPT" --version v2ProPlus --recovery
       - name: Benchmark resident Windows CPU inference with the public test voice
-        if: github.event_name == 'workflow_dispatch' && inputs.speech
+        if: matrix.flavor == 'cpu' && github.event_name == 'workflow_dispatch' && inputs.speech
         shell: pwsh
         run: |
           $case = @{reference='ref.wav'; prompt=$env:PROMPT; promptLang='en'; text='你好，今天天气很好。'; seed=5213}
@@ -286,7 +315,7 @@ jobs:
           python tests/benchmark_resident.py dist/bin/gsv.dll models public-case.json cpu-benchmark --backend cpu --profile standard --steps 16 --runs 3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.speech
+        if: matrix.flavor == 'cpu' && github.event_name == 'workflow_dispatch' && inputs.speech
         with:
           name: windows-cpu-benchmark
           path: |
@@ -297,8 +326,8 @@ jobs:
       - name: Include runtime notices in Windows build
         run: |
           New-Item -ItemType Directory -Force dist/share/onnxruntime
-          Copy-Item "onnxruntime-win-x64-$env:ORT/LICENSE*" dist/share/onnxruntime/
-          Copy-Item "onnxruntime-win-x64-$env:ORT/ThirdPartyNotices*" dist/share/onnxruntime/
+          Copy-Item "ort/LICENSE*" dist/share/onnxruntime/
+          Copy-Item "ort/ThirdPartyNotices*" dist/share/onnxruntime/
           Copy-Item README.md,docs,examples -Destination dist/ -Recurse
           $libs = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/share"
           Get-ChildItem "$libs/*/copyright" | ForEach-Object {
@@ -306,9 +335,10 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-x64
+          name: ${{ env.PACKAGE }}
           path: dist/
-          retention-days: 14
+          if-no-files-found: error
+          retention-days: 7
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows, apple, android]
@@ -331,18 +361,23 @@ jobs:
           set -eu
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           mkdir release
-          for platform in linux-x64 macos-arm64; do
+          for platform in linux-x64 linux-x64-gpu-cuda13 macos-arm64; do
             cp "artifacts/$platform/$platform.tar.gz" release/
           done
-          for platform in windows-x64 android-jni ios-simulator-arm64; do
+          for platform in windows-x64 windows-x64-gpu-cuda13 android-jni ios-simulator-arm64; do
             (cd "artifacts/$platform" && zip -qr "../../release/$platform.zip" .)
           done
           cd release
           sha256sum *.tar.gz *.zip > SHA256SUMS
           notes="../docs/releases/$TAG.md"
-          if [[ ! -s "$notes" ]]; then
-            notes="../release-notes.md"
-            echo "GitHub Actions builds. Desktop packages include CPU ONNX Runtime. GPU providers and models are separate. See README and docs/BUILD.md." > "$notes"
-          fi
+          {
+            echo "Linux 和 Windows x64 可选 \`-gpu-cuda13\` 包，已包含 CUDA 和 TensorRT 执行提供程序。"
+            echo "请另装 NVIDIA 驱动、CUDA 13、cuDNN 9，使用 TensorRT 时另装 TensorRT 10。"
+            echo "GPU 版 gsv-download 默认从 ModelScope 下载 v5turbo 两套融合图。"
+            echo "[安装和验证](https://github.com/$GH_REPO/blob/$TAG/docs/GPU.md)"
+            echo
+            if [[ -s "$notes" ]]; then cat "$notes"; fi
+          } > ../release-notes.md
+          notes="../release-notes.md"
           gh release create "$TAG" --verify-tag --title "GPT-SoVITS C++ $TAG" \
             --notes-file "$notes" *.tar.gz *.zip SHA256SUMS

@@ -85,7 +85,11 @@ void gsv_engine::select(const J &settings, bool eager, bool fallback) {
             auto folder = root / "v5turbo";
             string base = "native-" + profile;
             ifstream manifest(folder / (base + ".json"));
-            require(bool(manifest), "Missing " + base + ".json. Run tools.web_onnx.native first");
+            require(bool(manifest), "Missing " + base +
+                                        ".json. For stock models run gsv-download "
+                                        "--models <model-dir> --version v5turbo --native " +
+                                        profile +
+                                        ". For custom weights run tools.web_onnx.native.");
             J spec = J::parse(manifest);
             J source = J::parse(ifstream(folder / "manifest.json"));
             require(spec.at("format") == 1 && spec.at("precision") == profile,

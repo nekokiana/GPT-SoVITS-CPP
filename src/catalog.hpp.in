@@ -1,1 +1,2 @@
 static const char* catalog=R"gsv({"gpt":@gpt@,"v2ProPlus":@v2ProPlus@,"v5turbo":@v5turbo@})gsv";
+static const char* nativeCatalog=R"gsv({"fp16":@native_fp16@,"fp32":@native_fp32@})gsv";

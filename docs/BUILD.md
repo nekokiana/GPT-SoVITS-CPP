@@ -15,7 +15,7 @@ cmake --install build --prefix "$PWD/dist"
 
 CMake 从 [dependencies.cmake](../dependencies.cmake) 中固定的 URL 取头文件，核对 SHA-256。离线构建可预先将对应版本的头文件放入构建目录的 deps 子目录。安装后把 ORT 运行库和所需提供程序库放入 dist/lib，保留动态库名与符号链接。macOS 分发时需处理依赖的 install name 和签名。Windows 详见[单独说明](WINDOWS.md)。
 
-Linux x86-64 发行包由 GitHub Actions 在 Ubuntu 24.04 上构建，包含 CPU 版 ONNX Runtime 1.32.0，使用系统 libcurl.so.4、zlib、glibc 和 libstdc++。较旧发行版建议自行编译。发布包不包含权重。
+Linux x86-64 发行包由 GitHub Actions 在 Ubuntu 24.04 上构建，包含 CPU 或 CUDA 13 版 ONNX Runtime 1.32.0，使用系统 libcurl.so.4、zlib、glibc 和 libstdc++。较旧发行版建议自行编译。发布包不包含权重。配合 GPU SDK 构建时传 `-DGSV_GPU_PACKAGE=ON` 会生成打包检查程序，并让下载器默认获取两套 v5turbo 融合图。该选项本身不会安装 GPU 运行库。
 
 ## 测试
 
@@ -40,10 +40,10 @@ gh workflow run platforms.yml -f target=all -f speech=true
 ```
 
 - `target` 可选 `linux`、`windows`、`apple`、`apple-intel`、`android`、`mobile` 和 `all`。Apple 默认在同一台 ARM64 Mac 上运行 macOS 和 iOS Simulator 测试。apple-intel 可手动选择 x86_64 运行器。mobile 组合 Apple 和 Android 任务。
-- `speech=false` 只验证编译、加载及接口。启用后，每台运行器各自从 ModelScope 下载 58 个公开资源，并校验仓库中固定的字节数和 SHA-256。参考 WAV 在运行器临时生成，无需提供真人音频或令牌。
+- `speech=false` 只验证编译、加载及接口。启用后，每台运行器各自从 ModelScope 下载 58 个公开资源，并校验仓库中固定的字节数和 SHA-256。GPU 包还通过下载器补齐并校验 8 个融合图。参考 WAV 在运行器临时生成，无需提供真人音频或令牌。
 - 桌面端测试通过 CLI 和 HTTP 检查 CSV、输入错误、语义复用、输出速率和非静音波形。Windows 还从 Python 动态加载 DLL。手机端以 Swift 或 Java 调用相同 C ABI，分别验证 v2ProPlus 和 v5turbo。
 - Android 编译 arm64-v8a 和 x86_64，虚拟设备运行 x86_64。iOS 使用与运行器匹配的模拟器切片。测试在模拟系统中启动命令行进程，不覆盖 APK、IPA 安装、应用签名、后台运行、商店上架或真机资源限制。
-- 桌面产物含 CPU 运行库。linux-core 供自行配套 ONNX Runtime。移动端产物为 JNI 或模拟器库，需要集成对应运行库。不包含模型或录音。
+- Linux 和 Windows 同时构建 CPU 与 [CUDA 13 包](GPU.md)。工作流核对 SDK 哈希、打包后的主库和提供程序，并在安装目录枚举 CPU、CUDA 和 TensorRT。托管运行器使用 CPU 合成，不能验证真实 GPU 推理。linux-core 供自行配套 ONNX Runtime。移动端产物为 JNI 或模拟器库，需要集成对应运行库。不包含模型或录音。
 
 ## GPU
 

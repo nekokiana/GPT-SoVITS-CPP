@@ -6,11 +6,13 @@
 
 Native GPT-SoVITS inference with a stable C entry point, local WAV input/output, a CSV-capable CLI and a loopback HTTP server. The three desktop programs share the same model directory. Use voices you have permission to synthesize.
 
-## v1.0.0
+## 桌面下载
 
 [常驻模式、专用模型与 Linux 优化](docs/LINUX.md) · [Windows 运行库与实测](docs/WINDOWS.md) · [发行说明](docs/releases/v1.0.0.md) · [移动端宿主](docs/MOBILE.md)
 
-桌面端使用共享库合成。运行 `bin/gsv-server --models models --model-dir voice=/data/voice`，在 [本机测试页](http://127.0.0.1:9880/) 选择模型、参考音频和参数。CLI、CSV、HTTP 和宿主都支持 `modelId` 与 `steps`。v5turbo 的融合图需用[转换器 dev 分支](https://github.com/nekokiana/GPT-SoVITS-ONNX-Exporter/tree/dev)单独生成。桌面包内含 CPU 版 ONNX Runtime。GPU 运行库和模型需单独安装。
+Linux 和 Windows x64 的 [Actions 构建](https://github.com/nekokiana/GPT-SoVITS-CPP/actions/workflows/platforms.yml) 分为 CPU 包和 **`-gpu-cuda13` 包**。后者包含 ONNX Runtime 的 CUDA 和 TensorRT 执行提供程序。**需自行安装 NVIDIA 驱动、CUDA 13、cuDNN 9，使用 TensorRT 时另装 TensorRT 10**。详见[安装和验证](docs/GPU.md)。旧版 v1.0.0 只提供 CPU 包。
+
+运行 `bin/gsv-server --models models --model-dir voice=/data/voice`，在 [本机测试页](http://127.0.0.1:9880/) 选择模型、参考音频和参数。CLI、CSV、HTTP 和宿主都支持 `modelId` 与 `steps`。原版 v5turbo 在 GPU 包中默认下载两套融合图，可用 `--native none` 跳过。专用模型需用[共享转换器](https://github.com/nekokiana/GPT-SoVITS-ONNX-Exporter/tree/dev)单独生成。
 
 ## 既有发行版验证记录
 
@@ -40,7 +42,7 @@ v5turbo 需要录音原话。扩散步数较少时可能出现电音，可尝试
 ./bin/gsv-cli --models models --version v5turbo --reference ref.wav --prompt "这里填录音原文。" --text "欢迎使用语音合成。" --steps 8 --seed 5213 --output turbo.wav
 ```
 
-下载器默认下载两版，完整约 2.7 GB。共用文件只需一份。也可直接指定现有模型目录，该目录下需要 `gpt/manifest.json` 和所选声学模型的 `manifest.json`。下载器使用[内置清单](manifests)，按大小和 SHA-256 检查文件，跳过已验证文件，失败最多重试两次。重跑时会重新下载未完成的单个文件。`--base` 可指向相同布局的 HTTPS 镜像。请在独立目录保存自定义模型。
+下载器默认下载两版，标准模型共约 2.7 GB。GPU 包默认再下载约 1.16 GB 的融合图，可用 `--native none|fp32|fp16|all` 选择。共用文件只需一份。也可直接指定现有模型目录，该目录下需要 `gpt/manifest.json` 和所选声学模型的 `manifest.json`。下载器使用[内置清单](manifests)，按大小和 SHA-256 检查文件，跳过已验证文件，失败最多重试两次。重跑时会重新下载未完成的单个文件。`--base` 可指向相同布局的 HTTPS 镜像。请在独立目录保存自定义模型。
 
 ```sh
 ./bin/gsv-download --models models --verify
